@@ -1,8 +1,23 @@
+import time
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from app.schemas import PredictRequest, PredictResponse
 import app.model as model_service
+import app.db as db
 
-app = FastAPI(title="Veille", description="ML Observability Platform — prediction API")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_pool()
+    db.seed_reference_if_empty()
+    yield
+
+
+app = FastAPI(
+    title="Veille",
+    description="ML Observability Platform — prediction API",
+    lifespan=lifespan,
+)
 
 
 @app.get("/health")
@@ -12,4 +27,11 @@ def health():
 
 @app.post("/predict", response_model=PredictResponse)
 def predict(req: PredictRequest):
-    return model_service.predict(req)
+    t0 = time.perf_counter()
+    result = model_service.predict(req)
+    latency_ms = round((time.perf_counter() - t0) * 1000, 3)
+    db.insert_prediction(
+        req.sepal_length, req.sepal_width, req.petal_length, req.petal_width,
+        result.prediction, result.confidence, latency_ms,
+    )
+    return result
