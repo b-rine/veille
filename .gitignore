@@ -1,9 +1,8 @@
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 *.pkl
 .env
-.venv/
-venv/
 *.egg-info/
 dist/

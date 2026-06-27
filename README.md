@@ -1,117 +1,144 @@
 # Veille
 
-A monitoring layer for a deployed ML model. The model itself is intentionally
-trivial (a small sklearn classifier on tabular data) — the engineering value
-is in the infrastructure around it: serving, logging, drift detection, and
-visualization.
+An ML observability platform demonstrating prediction serving, structured logging, statistical drift detection, and live dashboarding — containerized with Docker Compose.
 
-> *Veille* (French: "watch" / "monitoring") — is my model still behaving the
-> way it should in production?
+> _Veille_ (French: "watch" / "monitoring") — is my model still behaving the way it should in production?
 
 ## Architecture
 
-```
+```text
 incoming request → FastAPI → model inference → log to Postgres
                                                       ↓
                               Grafana dashboard ← Postgres ← drift detection job
 ```
 
-- **API** — FastAPI app serving a `RandomForestClassifier` trained on Iris
-- **Storage** — Postgres logs every prediction, holds the reference (training)
-  distribution, and stores drift alerts
-- **Drift detection** — a background job comparing recent input/output
-  distributions against the reference distribution (KS test, chi-squared)
-- **Dashboard** — Grafana, pre-provisioned, reading directly from Postgres
-- **Simulation** — a traffic generator that sends in-distribution data, then
-  deliberately shifted data, to prove drift detection fires
+| Component       | Technology                    | Role                                                                     |
+| --------------- | ----------------------------- | ------------------------------------------------------------------------ |
+| API             | FastAPI                       | Serves predictions; exposes `/predict` and `/health`                     |
+| Storage         | Postgres                      | Logs every prediction, holds the reference distribution, stores alerts   |
+| Drift detection | APScheduler + scipy           | Runs KS test and chi-squared against the reference distribution          |
+| Dashboard       | Grafana (provisioned as code) | Visualizes throughput, latency, class distribution, and drift scores     |
+| Simulator       | Python (stdlib only)          | Sends in-distribution then deliberately shifted traffic to trigger drift |
 
-## Status
+## Prerequisites
 
-Phases 1–2 are implemented. See [CLAUDE.md](./CLAUDE.md) for the full
-phase-by-phase build log and what's left.
+- [Docker](https://docs.docker.com/get-docker/) ≥ 24 with the Compose plugin
+- Python 3.11+ (to train the model or run the simulator outside Docker)
 
-| Phase | Status |
-|---|---|
-| 1. Model + FastAPI `/predict` | ✅ done |
-| 2. Postgres logging + Docker Compose | ✅ done |
-| 3. Traffic simulation script | ⬜ not started |
-| 4. Drift detection job | ⬜ not started |
-| 5. Grafana dashboard | ⬜ not started |
-| 6. Polish + deployment | ⬜ not started |
-
-## Quickstart
-
-Requires Docker and Docker Compose.
+## Getting Started
 
 ```bash
+# 1. Set up the Python environment and train the model
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python model/train.py          # produces model/iris_rf.pkl
+
+# 2. Configure environment
+cp .env.example .env           # defaults are fine for local development
+
+# 3. Start the stack
 docker compose up --build
 ```
 
-This builds the app image, starts Postgres (applying `sql/init.sql` on first
-boot), waits for Postgres to report healthy, then starts the FastAPI app.
-The reference distribution (150 Iris rows) is seeded automatically on first
-startup.
+| Service  | URL                     | Notes                                                     |
+| -------- | ----------------------- | --------------------------------------------------------- |
+| FastAPI  | <http://localhost:8000> | Swagger UI at `/docs`                                     |
+| Grafana  | <http://localhost:3000> | No login required                                         |
+| Postgres | localhost:5432          | Connect via `docker compose exec postgres psql -U veille` |
 
-Send a prediction:
+The reference distribution (150 Iris training rows) is seeded automatically on first startup.
+
+## Usage
+
+### Prediction
 
 ```bash
 curl -X POST http://localhost:8000/predict \
   -H "Content-Type: application/json" \
   -d '{"sepal_length":5.1,"sepal_width":3.5,"petal_length":1.4,"petal_width":0.2}'
-# {"prediction":0,"class_name":"setosa","confidence":1.0}
 ```
 
-Check it was logged:
+```json
+{ "prediction": 0, "class_name": "setosa", "confidence": 1.0 }
+```
+
+### Triggering drift
+
+The simulator sends requests in two phases to demonstrate the drift detection pipeline end-to-end:
 
 ```bash
-docker compose exec postgres psql -U veille -c "SELECT * FROM predictions;"
+# Normal traffic — drawn from the real Iris distribution
+python scripts/simulate_traffic.py --phase normal
+
+# Shifted traffic — petal features scaled ×3, causing distribution shift
+python scripts/simulate_traffic.py --phase shifted
 ```
 
-Interactive API docs (Swagger UI): http://localhost:8000/docs
+After the shifted phase, wait up to 5 minutes for the drift job to fire. Check the **Feature Drift Scores** and **Active Alerts** panels in Grafana; widen the time range to **Last 24h** if panels show "No data".
 
-## Running without Docker
+## Project Structure
 
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python model/train.py        # trains + serializes model/iris_rf.pkl
-uvicorn app.main:app --reload
-```
-
-Without `POSTGRES_DSN` set, the app skips DB logging entirely and just
-serves predictions — useful for quick local iteration on the model/API layer.
-
-> **Note:** always train the model with the same environment that runs the
-> app (i.e. `pip install -r requirements.txt`, not an ad-hoc `pip install
-> scikit-learn`). A mismatched sklearn version between training and serving
-> will unpickle but throw `InconsistentVersionWarning` and may silently
-> produce different results.
-
-## Project structure
-
-```
+```text
 veille/
 ├── app/
-│   ├── main.py       # FastAPI app — /predict, /health
-│   ├── model.py      # Model loading + predict()
-│   ├── db.py         # Postgres connection pool + insert/seed helpers
-│   └── schemas.py    # Pydantic request/response models
+│   ├── main.py              # FastAPI app — /predict, /health
+│   ├── model.py             # Model singleton
+│   ├── db.py                # Connection pool + query helpers
+│   └── schemas.py           # Pydantic request/response models
+├── drift/
+│   └── detector.py          # APScheduler — KS + chi-squared drift checks
+├── grafana/
+│   └── provisioning/        # Datasource + dashboard JSON (provisioned as code)
 ├── model/
-│   └── train.py      # Trains + serializes RandomForestClassifier on Iris
+│   └── train.py             # Trains and serializes RandomForestClassifier
+├── scripts/
+│   └── simulate_traffic.py  # Load generator (--phase normal | shifted)
 ├── sql/
-│   └── init.sql      # Schema: predictions, reference_samples, alerts
+│   └── init.sql             # Schema: predictions, reference_samples, alerts
+├── .env.example
 ├── docker-compose.yml
 ├── Dockerfile
 └── requirements.txt
 ```
 
-## Environment variables
+## Configuration
 
-| Variable | Used by | Default | Purpose |
-|---|---|---|---|
-| `POSTGRES_DSN` | `app/db.py` | unset (DB logging disabled) | Postgres connection string, e.g. `postgresql://veille:veille@postgres:5432/veille` |
+All variables are read from `.env` (gitignored). Copy `.env.example` to get started — the defaults work out of the box for local development.
 
-## Tech stack
+| Variable                 | Service    | Default | Description                                                         |
+| ------------------------ | ---------- | ------- | ------------------------------------------------------------------- |
+| `POSTGRES_DSN`           | app, drift | —       | Postgres connection string                                          |
+| `DRIFT_WINDOW`           | drift      | `100`   | Number of recent predictions compared against the reference         |
+| `DRIFT_INTERVAL_SECONDS` | drift      | `300`   | Drift job run interval (seconds)                                    |
+| `DRIFT_KS_THRESHOLD`     | drift      | `0.3`   | KS statistic above which a feature drift alert is written           |
+| `DRIFT_CHI_PVALUE`       | drift      | `0.05`  | Chi-squared p-value below which a prediction drift alert is written |
 
-FastAPI · scikit-learn · Postgres · psycopg2 · Docker Compose · Grafana (planned)
+## Local Development
+
+To run the API without Docker:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for quick iteration on the model or API layer.
+
+## Roadmap
+
+- [ ] Pin the Grafana image tag
+- [ ] Chi-squared score panel in Grafana
+- [ ] Confidence score panel in Grafana
+- [ ] Alert deduplication cooldown
+- [ ] Remove `sys.path` hack in `drift/detector.py`
+- [ ] `make setup` target for onboarding
+- [ ] Integration tests for drift logic
+- [ ] Basic CI (GitHub Actions)
+- [ ] Grafana datasource credentials via env vars
+- [ ] Continuous traffic mode (`--continuous` flag on the simulator)
+- [ ] Separate drift Dockerfile
+- [ ] Deploy automation script
+- [ ] Prometheus `/metrics` endpoint
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).

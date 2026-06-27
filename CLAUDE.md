@@ -3,7 +3,7 @@
 This is a working log for whoever (human or Claude) picks this project up
 next. The original project brief lives at `~/claude-handoffs/VEILLE_OVERVIEW.md`
 on Brian's machine — read that first for the full motivation and scope if
-it's still around. This file tracks *implementation* state.
+it's still around. This file tracks _implementation_ state.
 
 ## What this project is
 
@@ -21,7 +21,7 @@ systems), second in a sequence after a prior project called Visionnaire.
 - **Commit style:** Conventional commit prefixes (`feat:`, `fix:`, etc.).
   Each phase is split into multiple small, focused commits (e.g. Phase 2 was
   3 commits: schema, DB logging, docker-compose) rather than one big lump.
-  Commit messages describe *what changed*, not which phase it belongs to —
+  Commit messages describe _what changed_, not which phase it belongs to —
   don't write "Phase 2: ..." in a commit message.
 - The full original implementation plan (all 6 phases, file-by-file) is
   saved at `~/.claude/plans/i-ve-created-veille-overview-md-under-wobbly-torvalds.md`
@@ -30,6 +30,7 @@ systems), second in a sequence after a prior project called Visionnaire.
 ## Status
 
 ### Phase 1 — Model + FastAPI `/predict` endpoint ✅
+
 Commits: `09a7c7e`, `6a1dd87`, `8f44c34`
 
 - `model/train.py` trains `RandomForestClassifier(n_estimators=100)` on
@@ -40,6 +41,7 @@ Commits: `09a7c7e`, `6a1dd87`, `8f44c34`
 - `app/main.py` — `GET /health`, `POST /predict`.
 
 ### Phase 2 — Postgres logging + Docker Compose ✅
+
 Commits: `4f1e8a1`, `6df459b`, `bd9de9d`
 
 - `sql/init.sql` — three tables: `predictions`, `reference_samples`, `alerts`
@@ -59,29 +61,111 @@ Verified end-to-end: `docker compose up --build`, sent a prediction via curl,
 confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 `reference_samples`.
 
-### Phases 3-6 — not started
+### Phase 3 — Traffic simulation ✅
 
-From the original plan:
+- `scripts/simulate_traffic.py` — `--phase normal` sends 200 requests sampled
+  from real Iris rows with small Gaussian noise (clipped to > 0.01 to satisfy
+  `PredictRequest` `gt=0` validators); `--phase shifted` scales
+  `petal_length`/`petal_width` ×3. Uses stdlib `urllib.request` only — no
+  `requests` dep.
 
-3. **Traffic simulation** (`scripts/simulate_traffic.py`) — `--phase normal`
-   sends ~200 requests sampled from real Iris rows; `--phase shifted` scales
-   `petal_length`/`petal_width` ×3 to push data out-of-distribution. This is
-   both the integration test for Phase 2 and the trigger for Phase 4.
+### Phase 4 — Drift detection ✅
 
-4. **Drift detection job** (`drift/detector.py`) — separate process, runs
-   every N seconds via APScheduler. Chi-squared test on prediction class
-   distribution vs. reference; KS test per feature vs. `reference_samples`.
-   Writes to `alerts` on threshold breach. Confirmed with user: DB row only,
-   no webhooks/Slack.
+- `drift/detector.py` — APScheduler `BlockingScheduler`, fires immediately on
+  startup then every `DRIFT_INTERVAL_SECONDS`. Two checks per run:
+  chi-squared on prediction class distribution, KS test per feature vs.
+  `reference_samples`. Writes to `alerts` table on breach, emits structured
+  JSON log line each run regardless.
+- New helpers in `app/db.py`: `fetch_recent_predictions()`,
+  `fetch_reference_samples()`, `insert_alert()`.
+- `drift` service in docker-compose uses same image as `app` with
+  `healthcheck: disable: true` (the Dockerfile HEALTHCHECK probes port 8000
+  which the drift process doesn't expose).
 
-5. **Grafana dashboard** — pre-provisioned as code (datasource YAML +
-   dashboard JSON under `grafana/provisioning/`), not built manually through
-   the UI. Panels: request volume, latency p50/p95, prediction class
-   distribution over time, drift scores over time, active alerts table.
-   Confirmed with user: anonymous access, no login friction.
+### Phase 5 — Grafana dashboard ✅
 
-6. **Polish** — fill out env var docs, `.env.example`, DigitalOcean Droplet
-   deployment notes (same Compose stack).
+- `grafana/provisioning/datasources/postgres.yaml` — datasource with fixed
+  UID `veille-postgres` so dashboard JSON can reference it deterministically.
+- `grafana/provisioning/dashboards/veille.json` — 5 panels: request volume,
+  latency p50/p95, stacked class distribution, feature KS drift scores
+  (threshold line at 0.3), active alerts table.
+- `grafana/grafana-oss:latest` service in docker-compose, anonymous access,
+  no login required.
+
+### Phase 6 — Polish ✅
+
+- README updated: full quickstart, project structure, env var table,
+  DigitalOcean deployment notes.
+- `.env.example` added.
+- `.gitignore` deduplicated.
+
+## Deployment notes
+
+The stack is plain Docker Compose — steps are identical on any Linux VM.
+
+### Provider comparison
+
+| Provider           | Free tier                       | Notes                                                                   |
+| ------------------ | ------------------------------- | ----------------------------------------------------------------------- |
+| Oracle Cloud       | Always Free (2 VMs, permanent)  | Best option for a long-running portfolio demo                           |
+| AWS EC2            | t3.micro free for 12 months     | Most resume-relevant name recognition                                   |
+| GCP Compute Engine | e2-micro free in `us-*` regions | Good if already in the GCP ecosystem                                    |
+| DigitalOcean       | $200 credit (90 days)           | Simplest setup UX, $6/mo after                                          |
+| Cloudflare         | —                               | Not a fit — serverless/edge only, no Docker Compose support             |
+| Datadog            | —                               | Monitoring SaaS, not a host (though this project covers similar ground) |
+
+### Steps (same on any provider)
+
+```bash
+# 1. Provision a VM (Ubuntu 24.04, 1 vCPU / 1 GB RAM is enough) and SSH in.
+
+# 2. Install Docker
+curl -fsSL https://get.docker.com | sh
+
+# 3. Copy the repo to the VM
+scp -r . root@<vm-ip>:~/veille
+
+# 4. Train the model locally first — the pickle is gitignored so it must exist
+python model/train.py
+scp model/iris_rf.pkl root@<vm-ip>:~/veille/model/
+
+# 5. Set credentials
+ssh root@<vm-ip> "cp ~/veille/.env.example ~/veille/.env"
+
+# 6. Start the stack
+ssh root@<vm-ip> "cd ~/veille && docker compose up --build -d"
+```
+
+Grafana will be at `http://<vm-ip>:3000`, the API at `http://<vm-ip>:8000`.
+For a production-grade deployment, put Nginx in front and restrict port 5432.
+
+## Roadmap notes
+
+- **Pin the Grafana image tag** — `grafana/grafana-oss:latest` is non-reproducible; pin to a specific version
+- **Chi-squared score panel** — prediction drift scores are logged but not visualized in Grafana
+- **Confidence score panel** — `confidence` is in every prediction row but no dashboard panel shows it
+- **Alert deduplication** — the drift detector writes a new alert row every cycle while drift is present; add a cooldown so repeat alerts don't bloat the table
+- **Remove `sys.path` hack in `drift/detector.py`** — the detector monkey-patches `sys.path` to import from `app.db`; a proper package install or shared module would be cleaner
+- **`make setup` target** — the model pickle must exist before `docker compose up` but isn't in the repo; a setup script that creates the venv, installs deps, and trains the model would simplify onboarding
+- **Integration tests for drift logic** — the chi-squared and KS checks have no tests; a pytest suite against a seeded test DB would catch regressions
+- **Basic CI** — a GitHub Actions workflow that builds the image and sends a test prediction would catch broken containers before they reach `main`
+- **Grafana datasource credentials via env vars** — `grafana/provisioning/datasources/postgres.yaml` has the password hardcoded; Grafana supports `${VAR}` interpolation in provisioning files
+- **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
+- **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
+- **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`
+- **Prometheus `/metrics` endpoint** — swapping the custom JSON logs for a `/metrics` endpoint + Prometheus + Alertmanager would make the stack look production-grade for interviews
+
+## Useful debug queries
+
+```bash
+# Prediction counts by class
+docker compose exec postgres psql -U veille -c \
+  "SELECT COUNT(*), prediction FROM predictions GROUP BY prediction;"
+
+# Recent drift alerts
+docker compose exec postgres psql -U veille -c \
+  "SELECT * FROM alerts ORDER BY ts DESC LIMIT 10;"
+```
 
 ## Gotchas hit so far
 
@@ -90,7 +174,7 @@ From the original plan:
   `requirements.txt` pins 1.5.2 for the Docker image. The model pickle
   trained under 1.9.0 produced `InconsistentVersionWarning` when unpickled
   under 1.5.2 inside the container. Fix: always `pip install -r
-  requirements.txt` into the venv before running `model/train.py`, so the
+requirements.txt` into the venv before running `model/train.py`, so the
   artifact matches what Docker will load.
 - **Git history hygiene:** early on, Phase 2 files in the working tree
   leaked into Phase 1 commits a couple of times during reset/recommit
