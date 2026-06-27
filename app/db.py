@@ -1,8 +1,9 @@
 import os
 import time
+from contextlib import contextmanager
+
 import psycopg2
 import psycopg2.pool
-from contextlib import contextmanager
 
 _pool = None
 
@@ -20,7 +21,9 @@ def init_pool(retries: int = 10, delay: float = 1.5):
         except psycopg2.OperationalError as e:
             if attempt == retries:
                 raise
-            print(f"Postgres not ready (attempt {attempt}/{retries}), retrying in {delay}s...")
+            print(
+                f"Postgres not ready (attempt {attempt}/{retries}), retrying in {delay}s..."
+            )
             time.sleep(delay)
 
 
@@ -40,8 +43,15 @@ def get_conn():
         _pool.putconn(conn)
 
 
-def insert_prediction(sepal_length, sepal_width, petal_length, petal_width,
-                      prediction, confidence, latency_ms):
+def insert_prediction(
+    sepal_length,
+    sepal_width,
+    petal_length,
+    petal_width,
+    prediction,
+    confidence,
+    latency_ms,
+):
     with get_conn() as conn:
         if conn is None:
             return
@@ -50,7 +60,61 @@ def insert_prediction(sepal_length, sepal_width, petal_length, petal_width,
                 """INSERT INTO predictions
                    (sepal_length, sepal_width, petal_length, petal_width, prediction, confidence, latency_ms)
                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                (sepal_length, sepal_width, petal_length, petal_width, prediction, confidence, latency_ms),
+                (
+                    sepal_length,
+                    sepal_width,
+                    petal_length,
+                    petal_width,
+                    prediction,
+                    confidence,
+                    latency_ms,
+                ),
+            )
+
+
+def fetch_recent_predictions(window: int) -> list[dict]:
+    with get_conn() as conn:
+        if conn is None:
+            return []
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT sepal_length, sepal_width, petal_length, petal_width, prediction
+                   FROM predictions ORDER BY ts DESC LIMIT %s""",
+                (window,),
+            )
+            cols = [
+                "sepal_length",
+                "sepal_width",
+                "petal_length",
+                "petal_width",
+                "prediction",
+            ]
+            return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def fetch_reference_samples() -> list[dict]:
+    with get_conn() as conn:
+        if conn is None:
+            return []
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT sepal_length, sepal_width, petal_length, petal_width FROM reference_samples"
+            )
+            cols = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+            return [dict(zip(cols, row)) for row in cur.fetchall()]
+
+
+def insert_alert(
+    alert_type: str, feature_name: str | None, drift_score: float, threshold: float
+):
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO alerts (alert_type, feature_name, drift_score, threshold)
+                   VALUES (%s, %s, %s, %s)""",
+                (alert_type, feature_name, drift_score, threshold),
             )
 
 
@@ -63,10 +127,14 @@ def seed_reference_if_empty():
             if cur.fetchone()[0] > 0:
                 return
             from sklearn.datasets import load_iris
+
             iris = load_iris()
             cur.executemany(
                 """INSERT INTO reference_samples (sepal_length, sepal_width, petal_length, petal_width, label)
                    VALUES (%s, %s, %s, %s, %s)""",
-                [(*map(float, row), int(label)) for row, label in zip(iris.data, iris.target)],
+                [
+                    (*map(float, row), int(label))
+                    for row, label in zip(iris.data, iris.target)
+                ],
             )
             print(f"Seeded {len(iris.data)} Iris reference samples")
