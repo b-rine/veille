@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: PostgreSQL
+    uid: veille-postgres
+    type: postgres
+    url: postgres:5432
+    user: veille
+    secureJsonData:
+      password: veille
+    jsonData:
+      database: veille
+      sslmode: disable
+      postgresVersion: 1500
+      timescaledb: false
+    editable: true
