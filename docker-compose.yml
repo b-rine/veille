@@ -29,6 +29,8 @@ services:
   drift:
     build: .
     command: python drift/detector.py
+    healthcheck:
+      disable: true
     environment:
       POSTGRES_DSN: ${POSTGRES_DSN}
       DRIFT_INTERVAL_SECONDS: 300
