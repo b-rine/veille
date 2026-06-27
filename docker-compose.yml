@@ -26,5 +26,18 @@ services:
       postgres:
         condition: service_healthy
 
+  drift:
+    build: .
+    command: python drift/detector.py
+    environment:
+      POSTGRES_DSN: postgresql://veille:veille@postgres:5432/veille
+      DRIFT_INTERVAL_SECONDS: "300"
+      DRIFT_KS_THRESHOLD: "0.3"
+      DRIFT_CHI_PVALUE: "0.05"
+      DRIFT_WINDOW: "100"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:

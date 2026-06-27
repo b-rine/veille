@@ -1,0 +1,98 @@
+import json
+import os
+import sys
+import time
+
+import numpy as np
+from apscheduler.schedulers.blocking import BlockingScheduler
+from scipy.stats import chisquare, ks_2samp
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
+from app.db import (
+    fetch_recent_predictions,
+    fetch_reference_samples,
+    init_pool,
+    insert_alert,
+)
+
+DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
+DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
+DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
+DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
+
+FEATURES = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+
+
+def check_drift():
+    recent = fetch_recent_predictions(DRIFT_WINDOW)
+    if not recent:
+        print(json.dumps({"event": "skip", "reason": "no predictions yet"}), flush=True)
+        return
+
+    reference = fetch_reference_samples()
+
+    scores = {}
+    alerts_fired = []
+
+    # --- prediction distribution drift (chi-squared) ---
+    counts = np.zeros(3)
+    for row in recent:
+        counts[row["prediction"]] += 1
+    expected = np.full(3, len(recent) / 3)
+    chi_stat, p_value = chisquare(counts, f_exp=expected)
+    scores["prediction_chi_pvalue"] = round(float(p_value), 6)
+    scores["prediction_chi_stat"] = round(float(chi_stat), 6)
+    if p_value < DRIFT_CHI_PVALUE:
+        insert_alert("prediction_drift", None, float(chi_stat), DRIFT_CHI_PVALUE)
+        alerts_fired.append("prediction_drift")
+
+    # --- feature drift (KS test per feature) ---
+    ref_arrays = {f: np.array([r[f] for r in reference]) for f in FEATURES}
+    rec_arrays = {f: np.array([r[f] for r in recent]) for f in FEATURES}
+    for feat in FEATURES:
+        ks_stat, _ = ks_2samp(rec_arrays[feat], ref_arrays[feat])
+        scores[f"ks_{feat}"] = round(float(ks_stat), 6)
+        if ks_stat > DRIFT_KS_THRESHOLD:
+            insert_alert("feature_drift", feat, float(ks_stat), DRIFT_KS_THRESHOLD)
+            alerts_fired.append(f"feature_drift:{feat}")
+
+    print(
+        json.dumps(
+            {
+                "event": "drift_check",
+                "window": len(recent),
+                "scores": scores,
+                "alerts": alerts_fired,
+            }
+        ),
+        flush=True,
+    )
+
+
+def main():
+    init_pool()
+    print(
+        json.dumps(
+            {
+                "event": "startup",
+                "interval_seconds": DRIFT_INTERVAL_SECONDS,
+                "ks_threshold": DRIFT_KS_THRESHOLD,
+                "chi_pvalue": DRIFT_CHI_PVALUE,
+                "window": DRIFT_WINDOW,
+            }
+        ),
+        flush=True,
+    )
+
+    scheduler = BlockingScheduler()
+    scheduler.add_job(
+        check_drift,
+        "interval",
+        seconds=DRIFT_INTERVAL_SECONDS,
+        next_run_time=__import__("datetime").datetime.now(),
+    )
+    scheduler.start()
+
+
+if __name__ == "__main__":
+    main()
