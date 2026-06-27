@@ -9,9 +9,9 @@ services:
       - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - 5432:5432
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U veille"]
+      test: [CMD-SHELL, pg_isready -U veille]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -19,9 +19,9 @@ services:
   app:
     build: .
     ports:
-      - "8000:8000"
+      - 8000:8000
     environment:
-      POSTGRES_DSN: postgresql://veille:veille@postgres:5432/veille
+      POSTGRES_DSN: ${POSTGRES_DSN}
     depends_on:
       postgres:
         condition: service_healthy
@@ -30,11 +30,11 @@ services:
     build: .
     command: python drift/detector.py
     environment:
-      POSTGRES_DSN: postgresql://veille:veille@postgres:5432/veille
-      DRIFT_INTERVAL_SECONDS: "300"
-      DRIFT_KS_THRESHOLD: "0.3"
-      DRIFT_CHI_PVALUE: "0.05"
-      DRIFT_WINDOW: "100"
+      POSTGRES_DSN: ${POSTGRES_DSN}
+      DRIFT_INTERVAL_SECONDS: 300
+      DRIFT_KS_THRESHOLD: 0.3
+      DRIFT_CHI_PVALUE: 0.05
+      DRIFT_WINDOW: 100
     depends_on:
       postgres:
         condition: service_healthy

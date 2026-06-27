@@ -3,6 +3,7 @@ import json
 import time
 import urllib.request
 from collections import Counter
+from urllib.parse import urlparse
 
 import numpy as np
 from sklearn.datasets import load_iris
@@ -11,6 +12,8 @@ CLASSES = {0: "setosa", 1: "versicolor", 2: "virginica"}
 
 
 def send_request(url: str, features: dict) -> int:
+    if urlparse(url).scheme not in ("http", "https"):
+        raise ValueError(f"Only http/https schemes are permitted, got: {url!r}")
     payload = json.dumps(features).encode()
     req = urllib.request.Request(
         f"{url}/predict",
@@ -18,7 +21,7 @@ def send_request(url: str, features: dict) -> int:
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req) as resp:
+    with urllib.request.urlopen(req) as resp:  # nosec B310 — scheme validated above
         return json.loads(resp.read())["prediction"]
 
 

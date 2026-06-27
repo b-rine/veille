@@ -1,8 +1,10 @@
-fastapi==0.115.0
-uvicorn[standard]==0.30.6
+fastapi==0.138.1
+uvicorn[standard]==0.49.0
 scikit-learn==1.5.2
 joblib==1.4.2
 pydantic==2.9.2
 psycopg2-binary==2.9.10
 scipy==1.13.1
 apscheduler==3.10.4
+h11==0.16.0
+idna==3.18

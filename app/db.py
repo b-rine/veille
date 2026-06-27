@@ -18,7 +18,7 @@ def init_pool(retries: int = 10, delay: float = 1.5):
             _pool = psycopg2.pool.ThreadedConnectionPool(minconn=1, maxconn=5, dsn=dsn)
             print("Connected to Postgres")
             return
-        except psycopg2.OperationalError as e:
+        except psycopg2.OperationalError:
             if attempt == retries:
                 raise
             print(
@@ -89,7 +89,7 @@ def fetch_recent_predictions(window: int) -> list[dict]:
                 "petal_width",
                 "prediction",
             ]
-            return [dict(zip(cols, row)) for row in cur.fetchall()]
+            return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
 
 
 def fetch_reference_samples() -> list[dict]:
@@ -101,7 +101,7 @@ def fetch_reference_samples() -> list[dict]:
                 "SELECT sepal_length, sepal_width, petal_length, petal_width FROM reference_samples"
             )
             cols = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-            return [dict(zip(cols, row)) for row in cur.fetchall()]
+            return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
 
 
 def insert_alert(
@@ -134,7 +134,7 @@ def seed_reference_if_empty():
                    VALUES (%s, %s, %s, %s, %s)""",
                 [
                     (*map(float, row), int(label))
-                    for row, label in zip(iris.data, iris.target)
+                    for row, label in zip(iris.data, iris.target, strict=False)
                 ],
             )
             print(f"Seeded {len(iris.data)} Iris reference samples")

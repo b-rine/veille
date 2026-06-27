@@ -1,7 +1,6 @@
 import json
 import os
 import sys
-import time
 
 import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
