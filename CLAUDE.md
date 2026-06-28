@@ -99,6 +99,37 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 - `.env.example` added.
 - `.gitignore` deduplicated.
 
+### Post-launch — README, Testing & CI ✅
+
+- **README overhauled** to production/open-source quality: Prerequisites and
+  License sections added, Architecture bullets replaced with a component table,
+  "Environment variables" renamed to "Configuration", internal dev notes
+  (sklearn warning, debug psql queries) moved to CLAUDE.md, Deployment and
+  Tech stack sections removed.
+- **`LICENSE`** — MIT, Copyright 2026 Brian Nguyen.
+- **Security scan** — scanned full git history for secrets using grep patterns
+  matching known token prefixes (ghp_, sk-, AKIA, etc.). Only credentials
+  found were the intentional `veille`/`veille` dev defaults in
+  `docker-compose.yml` and `grafana/provisioning/datasources/postgres.yaml`.
+- **`requirements-dev.txt`** — `pytest==8.3.4`, `httpx2==2.4.0`.
+- **`tests/`** — 27 pytest tests across 4 files, all passing:
+  - `test_schemas.py` — Pydantic `gt=0` validation, zero/negative rejection
+  - `test_model.py` — model loads, output types/ranges, known setosa sample
+  - `test_api.py` — `/health`, `/predict` happy path, all 422 edge cases
+  - `test_drift.py` — chi-squared and KS logic via `unittest.mock.patch`
+    (no Postgres required locally; CI runs with real Postgres service)
+- **`.github/workflows/ci.yml`** — three parallel jobs on push/PR to `main`:
+  - `lint` — `trunk-io/trunk-action@v1` runs the full Trunk toolchain
+  - `test` — Postgres service container, schema seeded, model trained, pytest
+  - `build` — Docker image built, container started, `/health` smoke-tested
+- **Trunk check** — all issues resolved: auto-formatted 3 files, removed
+  unused import, added `permissions: contents: read` (CKV2_GHA_1), added
+  checkov skip for DSN line (CKV_SECRET_4), excluded `tests/` from bandit
+  (B101 false positive for pytest assert statements).
+- **Actions upgraded to Node 24** — `actions/checkout@v5`,
+  `actions/setup-python@v6`; fixes Node 20 deprecation warning and the
+  accompanying `[DEP0169] url.parse()` punycode warning from bundled deps.
+
 ## Deployment notes
 
 The stack is plain Docker Compose — steps are identical on any Linux VM.
@@ -147,8 +178,8 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 - **Alert deduplication** — the drift detector writes a new alert row every cycle while drift is present; add a cooldown so repeat alerts don't bloat the table
 - **Remove `sys.path` hack in `drift/detector.py`** — the detector monkey-patches `sys.path` to import from `app.db`; a proper package install or shared module would be cleaner
 - **`make setup` target** — the model pickle must exist before `docker compose up` but isn't in the repo; a setup script that creates the venv, installs deps, and trains the model would simplify onboarding
-- **Integration tests for drift logic** — the chi-squared and KS checks have no tests; a pytest suite against a seeded test DB would catch regressions
-- **Basic CI** — a GitHub Actions workflow that builds the image and sends a test prediction would catch broken containers before they reach `main`
+- **Integration tests for drift logic** _(unit tests with mocks exist in `tests/test_drift.py`; what remains is testing `check_drift()` against a real seeded DB without mocking `app.db`)_ — a pytest fixture that seeds `reference_samples` and `predictions` into a live test DB would make the suite more realistic
+- ~~**Basic CI**~~ ✅ — done; see `.github/workflows/ci.yml`
 - **Grafana datasource credentials via env vars** — `grafana/provisioning/datasources/postgres.yaml` has the password hardcoded; Grafana supports `${VAR}` interpolation in provisioning files
 - **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
 - **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
@@ -182,9 +213,28 @@ requirements.txt` into the venv before running `model/train.py`, so the
   the FastAPI-endpoint commit). When splitting commits via `git reset` +
   selective `git add`, double check `git show <commit>:<file>` after
   committing, not just before.
-- Local commits were NOT pushed to `origin` (github.com/b-rine/veille) as of
-  this handoff — `git log` will show local commits ahead of `origin/main`.
-  Confirm with the user before pushing.
+- **`httpx` → `httpx2`:** Starlette's `TestClient` now requires `httpx2`
+  (a Pydantic-maintained fork) instead of the original `httpx`. Using `httpx`
+  produces a `StarletteDeprecationWarning` at test time. `requirements-dev.txt`
+  already pins `httpx2==2.4.0`.
+- **Bandit B101 in test files:** bandit flags every `assert` statement as a
+  security issue (B101). This is always a false positive for pytest. Fixed by
+  adding an ignore rule for `tests/**` in `.trunk/trunk.yaml`.
+- **Checkov in CI workflow:** two checkov issues in `.github/workflows/ci.yml`:
+  `CKV2_GHA_1` (missing explicit permissions) — fixed with `permissions: contents: read`;
+  `CKV_SECRET_4` (flags the embedded `veille:veille` in `POSTGRES_DSN`) — fixed
+  with a `# checkov:skip=CKV_SECRET_4` annotation since it's intentional dev creds.
+- **GitHub Actions Node 20 deprecation:** `actions/checkout@v4` and
+  `actions/setup-python@v5` both used Node 20, which GitHub deprecated in 2026.
+  Updated to `@v5` and `@v6` respectively (both now use Node 24). Also clears
+  the `[DEP0169] url.parse()` punycode warning from bundled deps.
+- **`trunk-io/trunk-action` Node warning:** `[DEP0169] url.parse()` warning in
+  the lint job comes from trunk-action's own internal dependencies — not from
+  project code. trunk-action is still on v1.x with no newer major version.
+  Non-breaking; will resolve when trunk-io updates their deps.
+- **Local commits not pushed:** all commits described in this file are local
+  only. `git log` will show commits ahead of `origin/main`. Confirm with the
+  user before pushing to `github.com/b-rine/veille`.
 
 ## Conventions worth preserving
 

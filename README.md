@@ -131,7 +131,8 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [ ] Alert deduplication cooldown
 - [ ] Remove `sys.path` hack in `drift/detector.py`
 - [ ] `make setup` target for onboarding
-- [ ] Integration tests for drift logic
+- [x] Unit test suite (pytest — schemas, model, API, drift logic)
+- [ ] Integration tests for drift logic (drift tests currently use mocks; true DB-backed tests remain)
 - [x] Basic CI (GitHub Actions)
 - [ ] Grafana datasource credentials via env vars
 - [ ] Continuous traffic mode (`--continuous` flag on the simulator)
