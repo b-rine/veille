@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint
@@ -32,7 +35,7 @@ jobs:
         ports:
           - 5432:5432
     env:
-      POSTGRES_DSN: postgresql://veille:veille@localhost:5432/veille
+      POSTGRES_DSN: postgresql://veille:veille@localhost:5432/veille # checkov:skip=CKV_SECRET_4: dev-only credentials matching docker-compose defaults
     steps:
       - uses: actions/checkout@v4
 

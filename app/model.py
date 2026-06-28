@@ -1,6 +1,8 @@
 import pathlib
+
 import joblib
 import numpy as np
+
 from app.schemas import PredictRequest, PredictResponse
 
 MODEL_PATH = pathlib.Path(__file__).parent.parent / "model" / "iris_rf.pkl"
@@ -18,7 +20,9 @@ def _load():
 
 def predict(req: PredictRequest) -> PredictResponse:
     clf = _load()
-    features = np.array([[req.sepal_length, req.sepal_width, req.petal_length, req.petal_width]])
+    features = np.array(
+        [[req.sepal_length, req.sepal_width, req.petal_length, req.petal_width]]
+    )
     prediction = int(clf.predict(features)[0])
     confidence = float(clf.predict_proba(features)[0][prediction])
     return PredictResponse(

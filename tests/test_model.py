@@ -1,5 +1,3 @@
-import pytest
-
 from app import model as model_service
 from app.schemas import PredictRequest, PredictResponse
 

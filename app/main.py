@@ -1,9 +1,11 @@
 import time
 from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
-from app.schemas import PredictRequest, PredictResponse
-import app.model as model_service
+
 import app.db as db
+import app.model as model_service
+from app.schemas import PredictRequest, PredictResponse
 
 
 @asynccontextmanager
@@ -31,7 +33,12 @@ def predict(req: PredictRequest):
     result = model_service.predict(req)
     latency_ms = round((time.perf_counter() - t0) * 1000, 3)
     db.insert_prediction(
-        req.sepal_length, req.sepal_width, req.petal_length, req.petal_width,
-        result.prediction, result.confidence, latency_ms,
+        req.sepal_length,
+        req.sepal_width,
+        req.petal_length,
+        req.petal_width,
+        result.prediction,
+        result.confidence,
+        latency_ms,
     )
     return result
