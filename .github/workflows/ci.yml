@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: trunk-io/trunk-action@v1
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: veille
+          POSTGRES_PASSWORD: veille
+          POSTGRES_DB: veille
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+        ports:
+          - 5432:5432
+    env:
+      POSTGRES_DSN: postgresql://veille:veille@localhost:5432/veille
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt -r requirements-dev.txt
+
+      - name: Install PostgreSQL client
+        run: sudo apt-get install -y postgresql-client
+
+      - name: Seed database schema
+        run: psql $POSTGRES_DSN -f sql/init.sql
+
+      - name: Train model
+        run: python model/train.py
+
+      - name: Run tests
+        run: pytest tests/ -v --tb=short
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Train model
+        run: pip install -r requirements.txt && python model/train.py
+
+      - name: Build Docker image
+        run: docker build -t veille:ci .
+
+      - name: Start container
+        run: docker run -d --name veille-smoke -p 8000:8000 veille:ci
+
+      - name: Wait for health check
+        run: |
+          for i in $(seq 1 10); do
+            curl -sf http://localhost:8000/health && break || sleep 2
+          done
+
+      - name: Assert health endpoint
+        run: curl -sf http://localhost:8000/health | grep '"status":"ok"'
+
+      - name: Stop container
+        run: docker stop veille-smoke

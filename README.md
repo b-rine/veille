@@ -132,7 +132,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [ ] Remove `sys.path` hack in `drift/detector.py`
 - [ ] `make setup` target for onboarding
 - [ ] Integration tests for drift logic
-- [ ] Basic CI (GitHub Actions)
+- [x] Basic CI (GitHub Actions)
 - [ ] Grafana datasource credentials via env vars
 - [ ] Continuous traffic mode (`--continuous` flag on the simulator)
 - [ ] Separate drift Dockerfile
