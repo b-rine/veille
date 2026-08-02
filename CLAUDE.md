@@ -182,7 +182,13 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 - **`make setup` target** — the model pickle must exist before `docker compose up` but isn't in the repo; a setup script that creates the venv, installs deps, and trains the model would simplify onboarding
 - **Integration tests for drift logic** _(unit tests with mocks exist in `tests/test_drift.py`; what remains is testing `check_drift()` against a real seeded DB without mocking `app.db`)_ — a pytest fixture that seeds `reference_samples` and `predictions` into a live test DB would make the suite more realistic
 - ~~**Basic CI**~~ ✅ — done; see `.github/workflows/ci.yml`
-- **Grafana datasource credentials via env vars** — `grafana/provisioning/datasources/postgres.yaml` has the password hardcoded; Grafana supports `${VAR}` interpolation in provisioning files
+- ~~**Grafana datasource credentials via env vars**~~ ✅ — added
+  `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` env vars (default
+  `veille`/`veille`/`veille`), referenced via native `${VAR}` interpolation
+  in `grafana/provisioning/datasources/postgres.yaml` and by the `postgres`
+  service in `docker-compose.yml`, so credentials have one source of truth
+  instead of two hardcoded copies. `POSTGRES_DSN` is unchanged (the app/drift
+  services still need the full connection string, not just the parts)
 - **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
 - **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
 - **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`

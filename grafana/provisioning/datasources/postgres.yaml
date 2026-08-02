@@ -4,11 +4,11 @@ datasources:
     uid: veille-postgres
     type: postgres
     url: postgres:5432
-    user: veille
+    user: ${POSTGRES_USER}
     secureJsonData:
-      password: veille
+      password: ${POSTGRES_PASSWORD}
     jsonData:
-      database: veille
+      database: ${POSTGRES_DB}
       sslmode: disable
       postgresVersion: 1500
       timescaledb: false

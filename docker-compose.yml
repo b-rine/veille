@@ -2,9 +2,9 @@ services:
   postgres:
     image: postgres:15-alpine
     environment:
-      POSTGRES_DB: veille
-      POSTGRES_USER: veille
-      POSTGRES_PASSWORD: veille
+      POSTGRES_DB: ${POSTGRES_DB:-veille}
+      POSTGRES_USER: ${POSTGRES_USER:-veille}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
     volumes:
       - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
       - postgres_data:/var/lib/postgresql/data
@@ -49,6 +49,9 @@ services:
       GF_AUTH_ANONYMOUS_ENABLED: true
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
       GF_AUTH_DISABLE_LOGIN_FORM: true
+      POSTGRES_DB: ${POSTGRES_DB:-veille}
+      POSTGRES_USER: ${POSTGRES_USER:-veille}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
     volumes:
       - ./grafana/provisioning:/etc/grafana/provisioning
     depends_on:
