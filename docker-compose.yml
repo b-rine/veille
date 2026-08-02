@@ -37,6 +37,7 @@ services:
       DRIFT_KS_THRESHOLD: 0.3
       DRIFT_CHI_PVALUE: 0.05
       DRIFT_WINDOW: 100
+      ALERT_COOLDOWN_SECONDS: 1800
     depends_on:
       postgres:
         condition: service_healthy

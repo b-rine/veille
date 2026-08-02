@@ -182,7 +182,13 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   moments instead of a continuous trend
 - ~~**Confidence score panel**~~ ✅ — new "Prediction Confidence" timeseries panel,
   average `confidence` per minute from the `predictions` table
-- **Alert deduplication** — the drift detector writes a new alert row every cycle while drift is present; add a cooldown so repeat alerts don't bloat the table
+- ~~**Alert deduplication**~~ ✅ — `_fire_alert()` in `drift/detector.py` tracks
+  last-fired time per `(alert_type, feature_name)` in an in-memory dict and
+  skips `insert_alert` within `ALERT_COOLDOWN_SECONDS` (default 1800). State
+  is per-process, so a container restart can produce one extra duplicate
+  alert right after — acceptable for a single-instance detector; the stdout
+  JSON log still reports every currently-breaching condition every cycle
+  regardless of cooldown, only the DB write is suppressed
 - ~~**Remove `sys.path` hack in `drift/detector.py`**~~ ✅ — `drift/` and
   `app/` are already proper packages (`__init__.py` present), so switching
   the compose command from `python drift/detector.py` to
