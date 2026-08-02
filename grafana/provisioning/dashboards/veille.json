@@ -135,9 +135,38 @@
     },
     {
       "id": 5,
+      "title": "Prediction Confidence",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": { "lineWidth": 1, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "single" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "rawSql": "SELECT date_trunc('minute', ts) AS time, AVG(confidence) AS avg_confidence\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
+          "rawQuery": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 6,
       "title": "Active Alerts",
       "type": "table",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
       "datasource": { "type": "postgres", "uid": "veille-postgres" },
       "fieldConfig": {
         "defaults": {},

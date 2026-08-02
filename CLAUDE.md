@@ -176,7 +176,8 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   Grafana 12.4.0 in favor of the unified `grafana/grafana` repo (same OSS
   image); switched to `grafana/grafana:13.1.1`
 - **Chi-squared score panel** — prediction drift scores are logged but not visualized in Grafana
-- **Confidence score panel** — `confidence` is in every prediction row but no dashboard panel shows it
+- ~~**Confidence score panel**~~ ✅ — new "Prediction Confidence" timeseries panel,
+  average `confidence` per minute from the `predictions` table
 - **Alert deduplication** — the drift detector writes a new alert row every cycle while drift is present; add a cooldown so repeat alerts don't bloat the table
 - ~~**Remove `sys.path` hack in `drift/detector.py`**~~ ✅ — `drift/` and
   `app/` are already proper packages (`__init__.py` present), so switching
