@@ -29,9 +29,7 @@ incoming request → FastAPI → model inference → log to Postgres
 
 ```bash
 # 1. Set up the Python environment and train the model
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-python model/train.py          # produces model/iris_rf.pkl
+make setup                     # or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python model/train.py
 
 # 2. Configure environment
 cp .env.example .env           # defaults are fine for local development

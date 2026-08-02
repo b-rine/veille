@@ -183,7 +183,8 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   the compose command from `python drift/detector.py` to
   `python -m drift.detector` puts the repo root on `sys.path` automatically;
   the manual `sys.path.insert(...)` and `import sys` were removed
-- **`make setup` target** — the model pickle must exist before `docker compose up` but isn't in the repo; a setup script that creates the venv, installs deps, and trains the model would simplify onboarding
+- ~~**`make setup` target**~~ ✅ — `Makefile` with a `setup` target: creates `.venv`,
+  installs `requirements.txt`, runs `model/train.py`
 - **Integration tests for drift logic** _(unit tests with mocks exist in `tests/test_drift.py`; what remains is testing `check_drift()` against a real seeded DB without mocking `app.db`)_ — a pytest fixture that seeds `reference_samples` and `predictions` into a live test DB would make the suite more realistic
 - ~~**Basic CI**~~ ✅ — done; see `.github/workflows/ci.yml`
 - ~~**Grafana datasource credentials via env vars**~~ ✅ — added
