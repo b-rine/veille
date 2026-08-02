@@ -28,7 +28,7 @@ services:
 
   drift:
     build: .
-    command: python drift/detector.py
+    command: python -m drift.detector
     healthcheck:
       disable: true
     environment:

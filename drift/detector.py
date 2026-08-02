@@ -1,12 +1,10 @@
 import json
 import os
-import sys
 
 import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
 from scipy.stats import chisquare, ks_2samp
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from app.db import (
     fetch_recent_predictions,
     fetch_reference_samples,
