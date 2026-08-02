@@ -11,7 +11,7 @@ services:
     ports:
       - 5432:5432
     healthcheck:
-      test: [CMD-SHELL, pg_isready -U veille]
+      test: [CMD-SHELL, "pg_isready -U ${POSTGRES_USER:-veille}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -21,7 +21,7 @@ services:
     ports:
       - 8000:8000
     environment:
-      POSTGRES_DSN: ${POSTGRES_DSN}
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
     depends_on:
       postgres:
         condition: service_healthy
@@ -32,7 +32,7 @@ services:
     healthcheck:
       disable: true
     environment:
-      POSTGRES_DSN: ${POSTGRES_DSN}
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
       DRIFT_INTERVAL_SECONDS: 300
       DRIFT_KS_THRESHOLD: 0.3
       DRIFT_CHI_PVALUE: 0.05

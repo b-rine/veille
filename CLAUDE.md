@@ -202,9 +202,12 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` env vars (default
   `veille`/`veille`/`veille`), referenced via native `${VAR}` interpolation
   in `grafana/provisioning/datasources/postgres.yaml` and by the `postgres`
-  service in `docker-compose.yml`, so credentials have one source of truth
-  instead of two hardcoded copies. `POSTGRES_DSN` is unchanged (the app/drift
-  services still need the full connection string, not just the parts)
+  service in `docker-compose.yml`. `POSTGRES_DSN` for `app`/`drift` is now
+  _built_ from these same vars in `docker-compose.yml` (was previously a
+  separately-set string that could silently drift out of sync with the
+  component vars — caught in a post-implementation review). The postgres
+  healthcheck's `pg_isready -U veille` was also hardcoded and missed in the
+  original change; now uses `${POSTGRES_USER:-veille}` too
 - **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
 - **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
 - **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`

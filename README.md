@@ -103,13 +103,16 @@ veille/
 
 All variables are read from `.env` (gitignored). Copy `.env.example` to get started — the defaults work out of the box for local development.
 
-| Variable                 | Service    | Default | Description                                                         |
-| ------------------------ | ---------- | ------- | ------------------------------------------------------------------- |
-| `POSTGRES_DSN`           | app, drift | —       | Postgres connection string                                          |
-| `DRIFT_WINDOW`           | drift      | `100`   | Number of recent predictions compared against the reference         |
-| `DRIFT_INTERVAL_SECONDS` | drift      | `300`   | Drift job run interval (seconds)                                    |
-| `DRIFT_KS_THRESHOLD`     | drift      | `0.3`   | KS statistic above which a feature drift alert is written           |
-| `DRIFT_CHI_PVALUE`       | drift      | `0.05`  | Chi-squared p-value below which a prediction drift alert is written |
+| Variable                 | Service                       | Default  | Description                                                         |
+| ------------------------ | ----------------------------- | -------- | ------------------------------------------------------------------- |
+| `POSTGRES_DB`            | postgres, grafana, app, drift | `veille` | Postgres database name; also used to build `POSTGRES_DSN`           |
+| `POSTGRES_USER`          | postgres, grafana, app, drift | `veille` | Postgres role; also used to build `POSTGRES_DSN`                    |
+| `POSTGRES_PASSWORD`      | postgres, grafana, app, drift | `veille` | Postgres password; also used to build `POSTGRES_DSN`                |
+| `DRIFT_WINDOW`           | drift                         | `100`    | Number of recent predictions compared against the reference         |
+| `DRIFT_INTERVAL_SECONDS` | drift                         | `300`    | Drift job run interval (seconds)                                    |
+| `DRIFT_KS_THRESHOLD`     | drift                         | `0.3`    | KS statistic above which a feature drift alert is written           |
+| `DRIFT_CHI_PVALUE`       | drift                         | `0.05`   | Chi-squared p-value below which a prediction drift alert is written |
+| `ALERT_COOLDOWN_SECONDS` | drift                         | `1800`   | Minimum time between repeat alert writes for the same breach        |
 
 ## Local Development
 
