@@ -118,6 +118,17 @@ def insert_alert(
             )
 
 
+def insert_drift_scores(scores: dict[str, float]):
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO drift_scores (metric_name, score) VALUES (%s, %s)",
+                list(scores.items()),
+            )
+
+
 def seed_reference_if_empty():
     with get_conn() as conn:
         if conn is None:

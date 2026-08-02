@@ -27,3 +27,14 @@ CREATE TABLE IF NOT EXISTS alerts (
     drift_score FLOAT NOT NULL,
     threshold   FLOAT NOT NULL
 );
+
+-- One row per metric per drift-detector cycle (chi-squared p-value/stat,
+-- KS statistic per feature), regardless of whether it breached a threshold.
+-- Unlike `alerts`, this is written every cycle so dashboard panels can show
+-- a continuous trend instead of only the moments an alert fired.
+CREATE TABLE IF NOT EXISTS drift_scores (
+    id          SERIAL PRIMARY KEY,
+    ts          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    metric_name TEXT NOT NULL,
+    score       FLOAT NOT NULL
+);
