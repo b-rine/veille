@@ -24,6 +24,7 @@ def _patch(recent, reference=_REFERENCE):
         patch("drift.detector.fetch_recent_predictions", return_value=recent),
         patch("drift.detector.fetch_reference_samples", return_value=reference),
         patch("drift.detector.insert_alert"),
+        patch("drift.detector.insert_drift_scores"),
     )
 
 
@@ -39,8 +40,8 @@ def test_skip_on_empty_predictions():
 
 def test_no_prediction_drift_uniform():
     recent = _make_recent([0, 1, 2] * 33 + [0])
-    p1, p2, mock_alert_patch = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert:
+    p1, p2, mock_alert_patch, p4 = _patch(recent)
+    with p1, p2, mock_alert_patch as mock_alert, p4:
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "prediction_drift" not in alert_types
@@ -48,8 +49,8 @@ def test_no_prediction_drift_uniform():
 
 def test_prediction_drift_skewed():
     recent = _make_recent([0] * 100)
-    p1, p2, mock_alert_patch = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert:
+    p1, p2, mock_alert_patch, p4 = _patch(recent)
+    with p1, p2, mock_alert_patch as mock_alert, p4:
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "prediction_drift" in alert_types
@@ -65,8 +66,8 @@ def test_no_feature_drift_normal():
         }
         for i in indices
     ]
-    p1, p2, mock_alert_patch = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert:
+    p1, p2, mock_alert_patch, p4 = _patch(recent)
+    with p1, p2, mock_alert_patch as mock_alert, p4:
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "feature_drift" not in alert_types
@@ -74,8 +75,8 @@ def test_no_feature_drift_normal():
 
 def test_feature_drift_shifted_petals():
     recent = _make_recent([i % 3 for i in range(100)], feature_scale=3.0)
-    p1, p2, mock_alert_patch = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert:
+    p1, p2, mock_alert_patch, p4 = _patch(recent)
+    with p1, p2, mock_alert_patch as mock_alert, p4:
         check_drift()
         drifted_features = {
             call.args[1]

@@ -10,6 +10,7 @@ from app.db import (
     fetch_reference_samples,
     init_pool,
     insert_alert,
+    insert_drift_scores,
 )
 
 DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
@@ -52,6 +53,8 @@ def check_drift():
         if ks_stat > DRIFT_KS_THRESHOLD:
             insert_alert("feature_drift", feat, float(ks_stat), DRIFT_KS_THRESHOLD)
             alerts_fired.append(f"feature_drift:{feat}")
+
+    insert_drift_scores(scores)
 
     print(
         json.dumps(
