@@ -12,6 +12,7 @@ from app.db import (
     init_pool,
     insert_alert,
     insert_drift_scores,
+    touch_alert,
 )
 
 DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
@@ -22,9 +23,12 @@ ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
 
 FEATURES = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
-# Tracks the last time each (alert_type, feature_name) alert was written, so
-# a persistent drift condition doesn't insert a new alerts row every cycle.
-_last_alert_ts: dict[tuple[str, str | None], float] = {}
+# Tracks the current alert "episode" per (alert_type, feature_name): when it
+# last fired and which alerts row represents it. A persistent drift
+# condition refreshes that row's timestamp instead of inserting a new row
+# every cycle, but a new episode (first time, or after the cooldown expires)
+# gets a fresh row.
+_alert_state: dict[tuple[str, str | None], tuple[float, int | None]] = {}
 
 
 def _fire_alert(
@@ -32,10 +36,13 @@ def _fire_alert(
 ):
     key = (alert_type, feature_name)
     now = time.time()
-    if now - _last_alert_ts.get(key, 0) < ALERT_COOLDOWN_SECONDS:
+    last_ts, last_id = _alert_state.get(key, (0, None))
+    if last_id is not None and now - last_ts < ALERT_COOLDOWN_SECONDS:
+        touch_alert(last_id, score)
+        _alert_state[key] = (now, last_id)
         return
-    _last_alert_ts[key] = now
-    insert_alert(alert_type, feature_name, score, threshold)
+    new_id = insert_alert(alert_type, feature_name, score, threshold)
+    _alert_state[key] = (now, new_id)
 
 
 def check_drift():

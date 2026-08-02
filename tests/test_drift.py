@@ -1,3 +1,4 @@
+from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
 import numpy as np
@@ -13,7 +14,7 @@ _REFERENCE = [dict(zip(FEATURES, map(float, row), strict=False)) for row in _iri
 
 @pytest.fixture(autouse=True)
 def _reset_alert_cooldown():
-    detector._last_alert_ts.clear()
+    detector._alert_state.clear()
 
 
 def _make_recent(predictions, feature_scale=1.0):
@@ -26,13 +27,19 @@ def _make_recent(predictions, feature_scale=1.0):
     return rows
 
 
-def _patch(recent, reference=_REFERENCE):
-    return (
-        patch("drift.detector.fetch_recent_predictions", return_value=recent),
-        patch("drift.detector.fetch_reference_samples", return_value=reference),
-        patch("drift.detector.insert_alert"),
-        patch("drift.detector.insert_drift_scores"),
-    )
+@contextmanager
+def _patched(recent, reference=_REFERENCE):
+    with ExitStack() as stack:
+        stack.enter_context(
+            patch("drift.detector.fetch_recent_predictions", return_value=recent)
+        )
+        stack.enter_context(
+            patch("drift.detector.fetch_reference_samples", return_value=reference)
+        )
+        mock_alert = stack.enter_context(patch("drift.detector.insert_alert"))
+        stack.enter_context(patch("drift.detector.insert_drift_scores"))
+        mock_touch = stack.enter_context(patch("drift.detector.touch_alert"))
+        yield mock_alert, mock_touch
 
 
 def test_skip_on_empty_predictions():
@@ -47,8 +54,7 @@ def test_skip_on_empty_predictions():
 
 def test_no_prediction_drift_uniform():
     recent = _make_recent([0, 1, 2] * 33 + [0])
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, _mock_touch):
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "prediction_drift" not in alert_types
@@ -56,8 +62,7 @@ def test_no_prediction_drift_uniform():
 
 def test_prediction_drift_skewed():
     recent = _make_recent([0] * 100)
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, _mock_touch):
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "prediction_drift" in alert_types
@@ -73,8 +78,7 @@ def test_no_feature_drift_normal():
         }
         for i in indices
     ]
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, _mock_touch):
         check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert "feature_drift" not in alert_types
@@ -82,8 +86,7 @@ def test_no_feature_drift_normal():
 
 def test_feature_drift_shifted_petals():
     recent = _make_recent([i % 3 for i in range(100)], feature_scale=3.0)
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, _mock_touch):
         check_drift()
         drifted_features = {
             call.args[1]
@@ -101,20 +104,28 @@ _NOW = (
 
 def test_alert_cooldown_suppresses_repeat_within_window():
     recent = _make_recent([0] * 100)
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, mock_touch):
+        mock_alert.return_value = 42
         with patch("drift.detector.time.time", return_value=_NOW):
             check_drift()
         with patch("drift.detector.time.time", return_value=_NOW + 60):
             check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert alert_types.count("prediction_drift") == 1
+        # the repeat within the cooldown window refreshes the existing row
+        # instead of silently doing nothing, so "Active Alerts" doesn't look
+        # stale while the condition is still ongoing
+        first_score = next(
+            call.args[2]
+            for call in mock_alert.call_args_list
+            if call.args[0] == "prediction_drift"
+        )
+        mock_touch.assert_any_call(42, first_score)
 
 
 def test_alert_cooldown_expires_after_window():
     recent = _make_recent([0] * 100)
-    p1, p2, mock_alert_patch, p4 = _patch(recent)
-    with p1, p2, mock_alert_patch as mock_alert, p4:
+    with _patched(recent) as (mock_alert, _mock_touch):
         with patch("drift.detector.time.time", return_value=_NOW):
             check_drift()
         past_cooldown = _NOW + detector.ALERT_COOLDOWN_SECONDS + 1

@@ -106,15 +106,27 @@ def fetch_reference_samples() -> list[dict]:
 
 def insert_alert(
     alert_type: str, feature_name: str | None, drift_score: float, threshold: float
-):
+) -> int | None:
+    with get_conn() as conn:
+        if conn is None:
+            return None
+        with conn.cursor() as cur:
+            cur.execute(
+                """INSERT INTO alerts (alert_type, feature_name, drift_score, threshold)
+                   VALUES (%s, %s, %s, %s) RETURNING id""",
+                (alert_type, feature_name, drift_score, threshold),
+            )
+            return cur.fetchone()[0]
+
+
+def touch_alert(alert_id: int, drift_score: float):
     with get_conn() as conn:
         if conn is None:
             return
         with conn.cursor() as cur:
             cur.execute(
-                """INSERT INTO alerts (alert_type, feature_name, drift_score, threshold)
-                   VALUES (%s, %s, %s, %s)""",
-                (alert_type, feature_name, drift_score, threshold),
+                "UPDATE alerts SET ts = NOW(), drift_score = %s WHERE id = %s",
+                (drift_score, alert_id),
             )
 
 

@@ -183,12 +183,19 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 - ~~**Confidence score panel**~~ ✅ — new "Prediction Confidence" timeseries panel,
   average `confidence` per minute from the `predictions` table
 - ~~**Alert deduplication**~~ ✅ — `_fire_alert()` in `drift/detector.py` tracks
-  last-fired time per `(alert_type, feature_name)` in an in-memory dict and
-  skips `insert_alert` within `ALERT_COOLDOWN_SECONDS` (default 1800). State
-  is per-process, so a container restart can produce one extra duplicate
-  alert right after — acceptable for a single-instance detector; the stdout
-  JSON log still reports every currently-breaching condition every cycle
-  regardless of cooldown, only the DB write is suppressed
+  the current alert "episode" per `(alert_type, feature_name)` in memory
+  (last-fired time + the alerts row id). Within `ALERT_COOLDOWN_SECONDS`
+  (default 1800) it calls `touch_alert()` to refresh that row's `ts`/score
+  instead of inserting a new row; past cooldown (or first time) it inserts
+  a fresh row and remembers its id via `insert_alert`'s new `RETURNING id`.
+  Caught in review: an earlier version just skipped the write entirely on
+  cooldown, which left "Active Alerts" showing a stale first-seen timestamp
+  for a condition that was still actively occurring — verified live against
+  a real scheduler that repeat cycles now refresh the same row instead of
+  duplicating or going stale. State is per-process, so a container restart
+  can produce one extra duplicate alert right after — acceptable for a
+  single-instance detector. The stdout JSON log still reports every
+  breaching condition every cycle regardless of cooldown
 - ~~**Remove `sys.path` hack in `drift/detector.py`**~~ ✅ — `drift/` and
   `app/` are already proper packages (`__init__.py` present), so switching
   the compose command from `python drift/detector.py` to
