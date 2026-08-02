@@ -1,5 +1,6 @@
 import json
 import os
+import time
 
 import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -17,8 +18,24 @@ DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
 DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
 DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
 DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
+ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
 
 FEATURES = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
+
+# Tracks the last time each (alert_type, feature_name) alert was written, so
+# a persistent drift condition doesn't insert a new alerts row every cycle.
+_last_alert_ts: dict[tuple[str, str | None], float] = {}
+
+
+def _fire_alert(
+    alert_type: str, feature_name: str | None, score: float, threshold: float
+):
+    key = (alert_type, feature_name)
+    now = time.time()
+    if now - _last_alert_ts.get(key, 0) < ALERT_COOLDOWN_SECONDS:
+        return
+    _last_alert_ts[key] = now
+    insert_alert(alert_type, feature_name, score, threshold)
 
 
 def check_drift():
@@ -41,7 +58,7 @@ def check_drift():
     scores["prediction_chi_pvalue"] = round(float(p_value), 6)
     scores["prediction_chi_stat"] = round(float(chi_stat), 6)
     if p_value < DRIFT_CHI_PVALUE:
-        insert_alert("prediction_drift", None, float(chi_stat), DRIFT_CHI_PVALUE)
+        _fire_alert("prediction_drift", None, float(chi_stat), DRIFT_CHI_PVALUE)
         alerts_fired.append("prediction_drift")
 
     # --- feature drift (KS test per feature) ---
@@ -51,7 +68,7 @@ def check_drift():
         ks_stat, _ = ks_2samp(rec_arrays[feat], ref_arrays[feat])
         scores[f"ks_{feat}"] = round(float(ks_stat), 6)
         if ks_stat > DRIFT_KS_THRESHOLD:
-            insert_alert("feature_drift", feat, float(ks_stat), DRIFT_KS_THRESHOLD)
+            _fire_alert("feature_drift", feat, float(ks_stat), DRIFT_KS_THRESHOLD)
             alerts_fired.append(f"feature_drift:{feat}")
 
     insert_drift_scores(scores)
