@@ -127,7 +127,7 @@
         {
           "refId": "A",
           "datasource": { "type": "postgres", "uid": "veille-postgres" },
-          "rawSql": "SELECT\n  ts AS time,\n  MAX(CASE WHEN feature_name = 'petal_length' THEN drift_score END) AS petal_length,\n  MAX(CASE WHEN feature_name = 'petal_width' THEN drift_score END) AS petal_width,\n  MAX(CASE WHEN feature_name = 'sepal_length' THEN drift_score END) AS sepal_length,\n  MAX(CASE WHEN feature_name = 'sepal_width' THEN drift_score END) AS sepal_width\nFROM alerts\nWHERE $__timeFilter(ts) AND alert_type = 'feature_drift'\nGROUP BY ts\nORDER BY ts",
+          "rawSql": "SELECT\n  ts AS time,\n  MAX(CASE WHEN metric_name = 'ks_petal_length' THEN score END) AS petal_length,\n  MAX(CASE WHEN metric_name = 'ks_petal_width' THEN score END) AS petal_width,\n  MAX(CASE WHEN metric_name = 'ks_sepal_length' THEN score END) AS sepal_length,\n  MAX(CASE WHEN metric_name = 'ks_sepal_width' THEN score END) AS sepal_width\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name LIKE 'ks_%'\nGROUP BY ts\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
         }
@@ -157,6 +157,46 @@
           "refId": "A",
           "datasource": { "type": "postgres", "uid": "veille-postgres" },
           "rawSql": "SELECT date_trunc('minute', ts) AS time, AVG(confidence) AS avg_confidence\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
+          "rawQuery": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Prediction Drift (chi-squared p-value)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "thresholdsStyle": { "mode": "line" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 0.05 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "single" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "rawSql": "SELECT ts AS time, score AS chi_pvalue\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name = 'prediction_chi_pvalue'\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
         }
