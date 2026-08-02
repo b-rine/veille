@@ -232,9 +232,8 @@ requirements.txt` into the venv before running `model/train.py`, so the
   the lint job comes from trunk-action's own internal dependencies — not from
   project code. trunk-action is still on v1.x with no newer major version.
   Non-breaking; will resolve when trunk-io updates their deps.
-- **Local commits not pushed:** all commits described in this file are local
-  only. `git log` will show commits ahead of `origin/main`. Confirm with the
-  user before pushing to `github.com/b-rine/veille`.
+- **Remote:** pushed to `git@github.com:b-rine/veille.git`. As of the last
+  update, `main` is up to date with `origin/main` — no local-only commits.
 
 ## Conventions worth preserving
 
