@@ -172,7 +172,9 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 ## Roadmap notes
 
-- **Pin the Grafana image tag** — `grafana/grafana-oss:latest` is non-reproducible; pin to a specific version
+- ~~**Pin the Grafana image tag**~~ ✅ — `grafana/grafana-oss` is deprecated as of
+  Grafana 12.4.0 in favor of the unified `grafana/grafana` repo (same OSS
+  image); switched to `grafana/grafana:13.1.1`
 - **Chi-squared score panel** — prediction drift scores are logged but not visualized in Grafana
 - **Confidence score panel** — `confidence` is in every prediction row but no dashboard panel shows it
 - **Alert deduplication** — the drift detector writes a new alert row every cycle while drift is present; add a cooldown so repeat alerts don't bloat the table
