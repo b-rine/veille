@@ -12,6 +12,7 @@ from app.db import (
     init_pool,
     insert_alert,
     insert_drift_scores,
+    prune_drift_scores,
     touch_alert,
 )
 
@@ -20,6 +21,7 @@ DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
 DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
 DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
 ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
+DRIFT_SCORES_RETENTION_DAYS = int(os.getenv("DRIFT_SCORES_RETENTION_DAYS", 30))
 
 FEATURES = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
@@ -79,6 +81,7 @@ def check_drift():
             alerts_fired.append(f"feature_drift:{feat}")
 
     insert_drift_scores(scores)
+    prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
 
     print(
         json.dumps(

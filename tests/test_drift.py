@@ -38,6 +38,7 @@ def _patched(recent, reference=_REFERENCE):
         )
         mock_alert = stack.enter_context(patch("drift.detector.insert_alert"))
         stack.enter_context(patch("drift.detector.insert_drift_scores"))
+        stack.enter_context(patch("drift.detector.prune_drift_scores"))
         mock_touch = stack.enter_context(patch("drift.detector.touch_alert"))
         yield mock_alert, mock_touch
 
@@ -133,3 +134,11 @@ def test_alert_cooldown_expires_after_window():
             check_drift()
         alert_types = [call.args[0] for call in mock_alert.call_args_list]
         assert alert_types.count("prediction_drift") == 2
+
+
+def test_prunes_old_drift_scores_every_cycle():
+    recent = _make_recent([0, 1, 2] * 33 + [0])
+    with _patched(recent) as (_mock_alert, _mock_touch):
+        with patch("drift.detector.prune_drift_scores") as mock_prune:
+            check_drift()
+            mock_prune.assert_called_once_with(detector.DRIFT_SCORES_RETENTION_DAYS)

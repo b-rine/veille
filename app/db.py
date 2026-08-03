@@ -141,6 +141,17 @@ def insert_drift_scores(scores: dict[str, float]):
             )
 
 
+def prune_drift_scores(retention_days: int):
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM drift_scores WHERE ts < NOW() - (%s * INTERVAL '1 day')",
+                (retention_days,),
+            )
+
+
 def seed_reference_if_empty():
     with get_conn() as conn:
         if conn is None:

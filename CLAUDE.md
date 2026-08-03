@@ -215,6 +215,15 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   component vars — caught in a post-implementation review). The postgres
   healthcheck's `pg_isready -U veille` was also hardcoded and missed in the
   original change; now uses `${POSTGRES_USER:-veille}` too
+- ~~**`drift_scores` retention**~~ ✅ — caught in review: `drift_scores` is
+  written every cycle (unlike `alerts`, which only grows on breach), so it
+  would grow unboundedly on a long-running deployment. Added
+  `prune_drift_scores()` in `app/db.py`, called once per cycle in
+  `check_drift()` with a new `DRIFT_SCORES_RETENTION_DAYS` env var (default
+  30). Verified the `DELETE ... WHERE ts < NOW() - (%s * INTERVAL '1 day')`
+  parameterization live — psycopg2 can't parameterize directly inside an
+  `INTERVAL '...'` string literal, so the retention value multiplies a
+  1-day interval instead
 - **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
 - **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
 - **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`
