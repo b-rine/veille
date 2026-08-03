@@ -87,7 +87,7 @@
         {
           "refId": "A",
           "datasource": { "type": "postgres", "uid": "veille-postgres" },
-          "rawSql": "SELECT\n  date_trunc('minute', ts) AS time,\n  SUM(CASE WHEN prediction = 0 THEN 1 ELSE 0 END) AS setosa,\n  SUM(CASE WHEN prediction = 1 THEN 1 ELSE 0 END) AS versicolor,\n  SUM(CASE WHEN prediction = 2 THEN 1 ELSE 0 END) AS virginica\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
+          "rawSql": "SELECT date_trunc('minute', ts) AS time, prediction_label, COUNT(*) AS count\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1, 2\nORDER BY 1",
           "rawQuery": true,
           "format": "time_series"
         }
@@ -127,7 +127,7 @@
         {
           "refId": "A",
           "datasource": { "type": "postgres", "uid": "veille-postgres" },
-          "rawSql": "SELECT\n  ts AS time,\n  MAX(CASE WHEN metric_name = 'ks_petal_length' THEN score END) AS petal_length,\n  MAX(CASE WHEN metric_name = 'ks_petal_width' THEN score END) AS petal_width,\n  MAX(CASE WHEN metric_name = 'ks_sepal_length' THEN score END) AS sepal_length,\n  MAX(CASE WHEN metric_name = 'ks_sepal_width' THEN score END) AS sepal_width\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name LIKE 'ks_%'\nGROUP BY ts\nORDER BY ts",
+          "rawSql": "SELECT ts AS time, metric_name, score\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name LIKE 'ks_%'\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
         }
