@@ -139,11 +139,11 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 **In progress — generalizing beyond the Iris model:**
 
-- [ ] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
 - [ ] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
 
 **Done:**
 
+- [x] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
 - [x] Pin the Grafana image tag
 - [x] Chi-squared score panel in Grafana
 - [x] Confidence score panel in Grafana

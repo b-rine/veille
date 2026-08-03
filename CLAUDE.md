@@ -188,9 +188,12 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 **Current initiative — generalizable platform (⏳ not started, specs written):**
 
-- **Tabular classification adapter** — generalize `PredictRequest`/DB
-  schema/drift detector/Grafana panels away from Iris-only hardcoding to any
-  scikit-learn-style classifier over a configurable feature set. Design:
+- ~~**Tabular classification adapter**~~ ✅ — generalized `PredictRequest`/DB
+  schema/drift detector/Grafana panels away from Iris-only hardcoding.
+  `models/<name>/config.yaml` (`task_type`, `feature_names`, `class_names`)
+  is now the source of truth; `ACTIVE_MODEL` env var selects the package.
+  `predictions`/`reference_samples` use a `features JSONB` column instead of
+  named float columns. Design:
   `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`.
 - **Object detection adapter** — second adapter (YOLOv8n via `ultralytics`),
   proving the platform generalizes beyond tabular data. New
