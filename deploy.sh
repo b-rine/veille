@@ -11,8 +11,8 @@ fi
 REMOTE="$1"
 REMOTE_PATH="${2:-~/veille}"
 
-if [ ! -f model/iris_rf.pkl ]; then
-  echo "model/iris_rf.pkl not found — run 'make setup' first (trains the model)." >&2
+if [ ! -f models/iris/model.pkl ]; then
+  echo "models/iris/model.pkl not found — run 'make setup' first (trains the model)." >&2
   exit 1
 fi
 

@@ -150,6 +150,36 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 
 ## Deployment notes
 
+> **⚠️ BREAKING SCHEMA CHANGE — read this before deploying the tabular-adapter
+> branch anywhere with an existing Postgres volume.**
+>
+> This branch changed `predictions`/`reference_samples` from named float
+> columns to a `features JSONB` column (+ a new `prediction_label` column).
+> `sql/init.sql` only runs via Postgres's `docker-entrypoint-initdb.d`
+> mechanism when the data directory is **empty**. `docker-compose.yml` uses a
+> **persistent named volume** (`postgres_data`), and `.github/workflows/ci.yml`
+> has a live `deploy` job that runs `docker compose pull && docker compose up
+-d --no-build` against the real Oracle Cloud VM on every push to `main` —
+> which does **not** reset volumes.
+>
+> **Net effect if this isn't handled:** merging to `main` silently deploys
+> new code against the _old_ schema on that VM. `/predict` breaks (missing
+> `features` column), the drift job breaks, Grafana panels go blank — and
+> `/health` keeps reporting green the whole time, so nothing looks wrong from
+> the outside.
+>
+> **Before this reaches a host with an existing `postgres_data` volume, wipe
+> it** so `sql/init.sql` re-runs against a fresh, empty database:
+>
+> ```bash
+> ssh <host> "cd ~/veille && docker compose down -v"
+> ```
+>
+> Then deploy as usual. This is a one-time step for this schema change, not a
+> standing requirement — routine deploys after this point don't need it. When
+> and how to actually roll this out to the live VM is a decision for the
+> project owner, not something automated here.
+
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
 ### Provider comparison
