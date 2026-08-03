@@ -255,7 +255,20 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   interaction against a local fake-remote directory: `.env` survived, a
   stale file got cleaned up, `.git`/`.venv` stayed excluded, `model/iris_rf.pkl`
   synced correctly
-- **Prometheus `/metrics` endpoint** — swapping the custom JSON logs for a `/metrics` endpoint + Prometheus + Alertmanager would make the stack look production-grade for interviews
+- ~~**Prometheus `/metrics` endpoint**~~ ✅ — scoped down after review: the
+  roadmap note as originally written (full Prometheus + Alertmanager) would
+  have reversed the earlier confirmed "no webhook/Slack alerting, alerts
+  table only" scope decision (Alertmanager's whole purpose is
+  webhook/Slack/PagerDuty routing), and would mostly duplicate
+  request-volume/latency panels the Postgres+Grafana pipeline already has —
+  Prometheus's scrape/time-series model also can't hold the raw per-request
+  feature vectors the drift detector needs, so Postgres stays regardless.
+  User chose the smaller option: a bare `GET /metrics` on the FastAPI app
+  (`prometheus_client` `Counter`/`Histogram` — `predict_requests_total{class_name}`,
+  `predict_latency_seconds`) as a pure instrumentation demo. No Prometheus
+  server, no scrape config, no new docker-compose service — purely additive,
+  nothing scrapes it unless pointed at later. Verified live against both the
+  dev venv and the built Docker image
 
 ## Useful debug queries
 

@@ -39,3 +39,11 @@ def test_predict_missing_field_rejected(client, iris_sample):
     del iris_sample["petal_length"]
     resp = client.post("/predict", json=iris_sample)
     assert resp.status_code == 422
+
+
+def test_metrics_exposes_prediction_counters(client, iris_sample):
+    client.post("/predict", json=iris_sample)
+    resp = client.get("/metrics")
+    assert resp.status_code == 200
+    assert "predict_requests_total" in resp.text
+    assert "predict_latency_seconds" in resp.text

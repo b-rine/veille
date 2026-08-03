@@ -14,7 +14,7 @@ incoming request → FastAPI → model inference → log to Postgres
 
 | Component       | Technology                    | Role                                                                     |
 | --------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| API             | FastAPI                       | Serves predictions; exposes `/predict` and `/health`                     |
+| API             | FastAPI                       | Serves predictions; exposes `/predict`, `/health`, and `/metrics`        |
 | Storage         | Postgres                      | Logs every prediction, holds the reference distribution, stores alerts   |
 | Drift detection | APScheduler + scipy           | Runs KS test and chi-squared against the reference distribution          |
 | Dashboard       | Grafana (provisioned as code) | Visualizes throughput, latency, class distribution, and drift scores     |
@@ -148,7 +148,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Continuous traffic mode (`--continuous` flag on the simulator)
 - [x] Separate drift Dockerfile
 - [x] Deploy automation script (`deploy.sh`)
-- [ ] Prometheus `/metrics` endpoint
+- [x] Prometheus `/metrics` endpoint (instrumentation only — no Prometheus server)
 
 ## License
 
