@@ -1,12 +1,8 @@
-import pathlib
-
 import joblib
 import numpy as np
 
-from app.schemas import PredictRequest, PredictResponse
-
-MODEL_PATH = pathlib.Path(__file__).parent.parent / "model" / "iris_rf.pkl"
-CLASS_NAMES = ["setosa", "versicolor", "virginica"]
+from app.config import get_config, model_path
+from app.schemas import PredictResponse
 
 _clf = None
 
@@ -14,19 +10,18 @@ _clf = None
 def _load():
     global _clf
     if _clf is None:
-        _clf = joblib.load(MODEL_PATH)
+        _clf = joblib.load(model_path())
     return _clf
 
 
-def predict(req: PredictRequest) -> PredictResponse:
+def predict(features: dict[str, float]) -> PredictResponse:
+    config = get_config()
     clf = _load()
-    features = np.array(
-        [[req.sepal_length, req.sepal_width, req.petal_length, req.petal_width]]
-    )
-    prediction = int(clf.predict(features)[0])
-    confidence = float(clf.predict_proba(features)[0][prediction])
+    vector = np.array([[features[name] for name in config.feature_names]])
+    prediction = int(clf.predict(vector)[0])
+    confidence = float(clf.predict_proba(vector)[0][prediction])
     return PredictResponse(
         prediction=prediction,
-        class_name=CLASS_NAMES[prediction],
+        class_name=config.class_names[prediction],
         confidence=round(confidence, 4),
     )
