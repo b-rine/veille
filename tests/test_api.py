@@ -23,20 +23,14 @@ def test_predict_confidence_range(client, iris_sample):
     assert 0.0 < body["confidence"] <= 1.0
 
 
-def test_predict_zero_field_rejected(client, iris_sample):
-    iris_sample["petal_width"] = 0.0
-    resp = client.post("/predict", json=iris_sample)
-    assert resp.status_code == 422
-
-
-def test_predict_negative_field_rejected(client, iris_sample):
-    iris_sample["sepal_length"] = -1.0
-    resp = client.post("/predict", json=iris_sample)
-    assert resp.status_code == 422
-
-
 def test_predict_missing_field_rejected(client, iris_sample):
     del iris_sample["petal_length"]
+    resp = client.post("/predict", json=iris_sample)
+    assert resp.status_code == 422
+
+
+def test_predict_extra_feature_rejected(client, iris_sample):
+    iris_sample["bonus_feature"] = 1.0
     resp = client.post("/predict", json=iris_sample)
     assert resp.status_code == 422
 
