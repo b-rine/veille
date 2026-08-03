@@ -1,44 +1,45 @@
 import pytest
-from pydantic import ValidationError
 
-from app.schemas import PredictRequest, PredictResponse
-
-
-def test_valid_request():
-    req = PredictRequest(
-        sepal_length=5.1, sepal_width=3.5, petal_length=1.4, petal_width=0.2
-    )
-    assert req.sepal_length == 5.1
+from app.schemas import PredictResponse, validate_features
 
 
-@pytest.mark.parametrize(
-    "field", ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-)
-def test_zero_value_rejected(field):
-    data = {
-        "sepal_length": 5.1,
-        "sepal_width": 3.5,
-        "petal_length": 1.4,
-        "petal_width": 0.2,
-    }
-    data[field] = 0.0
-    with pytest.raises(ValidationError):
-        PredictRequest(**data)
+def test_validate_features_accepts_exact_match():
+    validate_features(
+        {
+            "sepal_length": 5.1,
+            "sepal_width": 3.5,
+            "petal_length": 1.4,
+            "petal_width": 0.2,
+        },
+        ["sepal_length", "sepal_width", "petal_length", "petal_width"],
+    )  # does not raise
 
 
-@pytest.mark.parametrize(
-    "field", ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-)
-def test_negative_value_rejected(field):
-    data = {
-        "sepal_length": 5.1,
-        "sepal_width": 3.5,
-        "petal_length": 1.4,
-        "petal_width": 0.2,
-    }
-    data[field] = -1.0
-    with pytest.raises(ValidationError):
-        PredictRequest(**data)
+def test_validate_features_rejects_missing_feature():
+    with pytest.raises(ValueError, match="missing"):
+        validate_features(
+            {"sepal_length": 5.1, "sepal_width": 3.5, "petal_length": 1.4},
+            ["sepal_length", "sepal_width", "petal_length", "petal_width"],
+        )
+
+
+def test_validate_features_rejects_unexpected_feature():
+    with pytest.raises(ValueError, match="unexpected"):
+        validate_features(
+            {
+                "sepal_length": 5.1,
+                "sepal_width": 3.5,
+                "petal_length": 1.4,
+                "petal_width": 0.2,
+                "extra_field": 1.0,
+            },
+            ["sepal_length", "sepal_width", "petal_length", "petal_width"],
+        )
+
+
+def test_validate_features_rejects_empty_dict():
+    with pytest.raises(ValueError, match="missing"):
+        validate_features({}, ["sepal_length"])
 
 
 def test_response_fields():

@@ -1,14 +1,23 @@
-from pydantic import BaseModel, Field
-
-
-class PredictRequest(BaseModel):
-    sepal_length: float = Field(..., gt=0, description="Sepal length in cm")
-    sepal_width: float = Field(..., gt=0, description="Sepal width in cm")
-    petal_length: float = Field(..., gt=0, description="Petal length in cm")
-    petal_width: float = Field(..., gt=0, description="Petal width in cm")
+from pydantic import BaseModel
 
 
 class PredictResponse(BaseModel):
     prediction: int
     class_name: str
     confidence: float
+
+
+def validate_features(features: dict, feature_names: list[str]) -> None:
+    provided = set(features.keys())
+    expected = set(feature_names)
+    missing = expected - provided
+    extra = provided - expected
+    if missing or extra:
+        parts = []
+        if missing:
+            parts.append(f"missing: {sorted(missing)}")
+        if extra:
+            parts.append(f"unexpected: {sorted(extra)}")
+        raise ValueError(
+            f"Feature mismatch ({', '.join(parts)}); expected: {sorted(feature_names)}"
+        )
