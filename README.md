@@ -142,7 +142,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Remove `sys.path` hack in `drift/detector.py`
 - [x] `make setup` target for onboarding
 - [x] Unit test suite (pytest — schemas, model, API, drift logic)
-- [ ] Integration tests for drift logic (drift tests currently use mocks; true DB-backed tests remain)
+- [x] Integration tests for drift logic (real Postgres, see `tests/test_drift_integration.py`)
 - [x] Basic CI (GitHub Actions)
 - [x] Grafana datasource credentials via env vars
 - [x] Continuous traffic mode (`--continuous` flag on the simulator)

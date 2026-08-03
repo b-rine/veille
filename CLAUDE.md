@@ -203,7 +203,16 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   the manual `sys.path.insert(...)` and `import sys` were removed
 - ~~**`make setup` target**~~ ✅ — `Makefile` with a `setup` target: creates `.venv`,
   installs `requirements.txt`, runs `model/train.py`
-- **Integration tests for drift logic** _(unit tests with mocks exist in `tests/test_drift.py`; what remains is testing `check_drift()` against a real seeded DB without mocking `app.db`)_ — a pytest fixture that seeds `reference_samples` and `predictions` into a live test DB would make the suite more realistic
+- ~~**Integration tests for drift logic**~~ ✅ — `tests/test_drift_integration.py`,
+  2 tests calling `check_drift()` unmocked against a real Postgres, seeding via
+  `db.seed_reference_if_empty()`/`db.insert_prediction()` and asserting on rows
+  read back from `drift_scores`/`alerts`. `pytestmark = skipif(not POSTGRES_DSN)`
+  so local runs without Postgres skip cleanly instead of silently no-oping (every
+  `app.db` function no-ops on a `None` connection, which would make the tests
+  falsely "pass" without checking anything). Needed zero CI changes — the `test`
+  job already sets `POSTGRES_DSN` and seeds `sql/init.sql`, so these just run
+  alongside the mocked tests. Verified locally against real Postgres, both with
+  and without `POSTGRES_DSN` set
 - ~~**Basic CI**~~ ✅ — done; see `.github/workflows/ci.yml`
 - ~~**Grafana datasource credentials via env vars**~~ ✅ — added
   `POSTGRES_DB`/`POSTGRES_USER`/`POSTGRES_PASSWORD` env vars (default
