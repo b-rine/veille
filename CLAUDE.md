@@ -246,7 +246,13 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
     removed the now-unnecessary `COPY drift/ ./drift/` from the main `Dockerfile`.
     Trade-off: `psycopg2-binary`'s version now has to be kept in sync manually
     across two requirements files. Added a CI step to build `Dockerfile.drift`
-    too, matching the existing app image build check
+    too, matching the existing app image build check. Follow-up caught by a
+    full repo-wide `trunk check --all` (not just the incrementally-changed
+    files a pre-commit hook sees): checkov `CKV_DOCKER_2` flagged the missing
+    `HEALTHCHECK`. Added `pidof python || exit 1` — first tried `pidof
+python3`, which failed because `/proc/1/comm` reports `python` (matching
+    the literal `CMD ["python", ...]` argv[0]), not the `python3.11` binary
+    it symlinks to. Verified live: container reaches `healthy` status
 - ~~**Deploy automation**~~ ✅ — `deploy.sh <user@host> [remote-path]`: rsyncs
   the repo (`--delete`, excludes `.git`/`.venv`/`.env`), seeds remote `.env`
   from `.env.example` only if it's missing (won't clobber remote-customized
