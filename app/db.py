@@ -4,6 +4,7 @@ from contextlib import contextmanager
 
 import psycopg2
 import psycopg2.pool
+from psycopg2.extras import Json
 
 _pool = None
 
@@ -44,13 +45,11 @@ def get_conn():
 
 
 def insert_prediction(
-    sepal_length,
-    sepal_width,
-    petal_length,
-    petal_width,
-    prediction,
-    confidence,
-    latency_ms,
+    features: dict,
+    prediction: int,
+    prediction_label: str,
+    confidence: float,
+    latency_ms: float,
 ):
     with get_conn() as conn:
         if conn is None:
@@ -58,17 +57,9 @@ def insert_prediction(
         with conn.cursor() as cur:
             cur.execute(
                 """INSERT INTO predictions
-                   (sepal_length, sepal_width, petal_length, petal_width, prediction, confidence, latency_ms)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s)""",
-                (
-                    sepal_length,
-                    sepal_width,
-                    petal_length,
-                    petal_width,
-                    prediction,
-                    confidence,
-                    latency_ms,
-                ),
+                   (features, prediction, prediction_label, confidence, latency_ms)
+                   VALUES (%s, %s, %s, %s, %s)""",
+                (Json(features), prediction, prediction_label, confidence, latency_ms),
             )
 
 
@@ -78,18 +69,15 @@ def fetch_recent_predictions(window: int) -> list[dict]:
             return []
         with conn.cursor() as cur:
             cur.execute(
-                """SELECT sepal_length, sepal_width, petal_length, petal_width, prediction
-                   FROM predictions ORDER BY ts DESC LIMIT %s""",
+                "SELECT features, prediction FROM predictions ORDER BY ts DESC LIMIT %s",
                 (window,),
             )
-            cols = [
-                "sepal_length",
-                "sepal_width",
-                "petal_length",
-                "petal_width",
-                "prediction",
-            ]
-            return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
+            rows = []
+            for features, prediction in cur.fetchall():
+                row = dict(features)
+                row["prediction"] = prediction
+                rows.append(row)
+            return rows
 
 
 def fetch_reference_samples() -> list[dict]:
@@ -97,11 +85,8 @@ def fetch_reference_samples() -> list[dict]:
         if conn is None:
             return []
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT sepal_length, sepal_width, petal_length, petal_width FROM reference_samples"
-            )
-            cols = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
-            return [dict(zip(cols, row, strict=False)) for row in cur.fetchall()]
+            cur.execute("SELECT features FROM reference_samples")
+            return [dict(features) for (features,) in cur.fetchall()]
 
 
 def insert_alert(
@@ -162,13 +147,19 @@ def seed_reference_if_empty():
                 return
             from sklearn.datasets import load_iris
 
+            from app.config import get_config
+
             iris = load_iris()
+            feature_names = get_config().feature_names
+            rows = [
+                (
+                    Json(dict(zip(feature_names, map(float, row), strict=False))),
+                    int(label),
+                )
+                for row, label in zip(iris.data, iris.target, strict=False)
+            ]
             cur.executemany(
-                """INSERT INTO reference_samples (sepal_length, sepal_width, petal_length, petal_width, label)
-                   VALUES (%s, %s, %s, %s, %s)""",
-                [
-                    (*map(float, row), int(label))
-                    for row, label in zip(iris.data, iris.target, strict=False)
-                ],
+                "INSERT INTO reference_samples (features, label) VALUES (%s, %s)",
+                rows,
             )
             print(f"Seeded {len(iris.data)} Iris reference samples")
