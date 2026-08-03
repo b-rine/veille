@@ -85,7 +85,7 @@ python scripts/simulate_traffic.py --phase normal --continuous --rate 5
 ```text
 veille/
 ├── app/
-│   ├── main.py              # FastAPI app — /predict, /health
+│   ├── main.py              # FastAPI app — /predict, /health, /metrics
 │   ├── model.py             # Model singleton
 │   ├── db.py                # Connection pool + query helpers
 │   └── schemas.py           # Pydantic request/response models
