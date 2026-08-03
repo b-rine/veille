@@ -147,7 +147,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Grafana datasource credentials via env vars
 - [x] Continuous traffic mode (`--continuous` flag on the simulator)
 - [x] Separate drift Dockerfile
-- [ ] Deploy automation script
+- [x] Deploy automation script (`deploy.sh`)
 - [ ] Prometheus `/metrics` endpoint
 
 ## License

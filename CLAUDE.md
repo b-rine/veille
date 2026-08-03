@@ -148,24 +148,22 @@ The stack is plain Docker Compose — steps are identical on any Linux VM.
 ### Steps (same on any provider)
 
 ```bash
-# 1. Provision a VM (Ubuntu 24.04, 1 vCPU / 1 GB RAM is enough) and SSH in.
+# 1. Provision a VM (Ubuntu 24.04, 1 vCPU / 1 GB RAM is enough) and SSH in
+#    once to install Docker:
+ssh root@<vm-ip> "curl -fsSL https://get.docker.com | sh"
 
-# 2. Install Docker
-curl -fsSL https://get.docker.com | sh
+# 2. Train the model locally first — the pickle is gitignored so it must exist
+make setup
 
-# 3. Copy the repo to the VM
-scp -r . root@<vm-ip>:~/veille
-
-# 4. Train the model locally first — the pickle is gitignored so it must exist
-python model/train.py
-scp model/iris_rf.pkl root@<vm-ip>:~/veille/model/
-
-# 5. Set credentials
-ssh root@<vm-ip> "cp ~/veille/.env.example ~/veille/.env"
-
-# 6. Start the stack
-ssh root@<vm-ip> "cd ~/veille && docker compose up --build -d"
+# 3. Sync the repo and start the stack
+./deploy.sh root@<vm-ip>
 ```
+
+`deploy.sh` rsyncs the repo to the VM (excluding `.git`, `.venv`, `.env`),
+copies `.env.example` → `.env` on the remote only if `.env` doesn't already
+exist there (so redeploys never clobber remote-customized credentials), then
+runs `docker compose up --build -d` over SSH. Re-running it after a local
+change just syncs and restarts — safe to run repeatedly.
 
 Grafana will be at `http://<vm-ip>:3000`, the API at `http://<vm-ip>:8000`.
 For a production-grade deployment, put Nginx in front and restrict port 5432.
@@ -249,7 +247,14 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
     Trade-off: `psycopg2-binary`'s version now has to be kept in sync manually
     across two requirements files. Added a CI step to build `Dockerfile.drift`
     too, matching the existing app image build check
-- **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`
+- ~~**Deploy automation**~~ ✅ — `deploy.sh <user@host> [remote-path]`: rsyncs
+  the repo (`--delete`, excludes `.git`/`.venv`/`.env`), seeds remote `.env`
+  from `.env.example` only if it's missing (won't clobber remote-customized
+  creds on redeploy), then `docker compose up --build -d` over SSH. Couldn't
+  test against a real VM, but verified the rsync exclude/`--delete`
+  interaction against a local fake-remote directory: `.env` survived, a
+  stale file got cleaned up, `.git`/`.venv` stayed excluded, `model/iris_rf.pkl`
+  synced correctly
 - **Prometheus `/metrics` endpoint** — swapping the custom JSON logs for a `/metrics` endpoint + Prometheus + Alertmanager would make the stack look production-grade for interviews
 
 ## Useful debug queries
