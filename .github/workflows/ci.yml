@@ -76,6 +76,9 @@ jobs:
       - name: Build Docker image
         run: docker build -t veille:ci .
 
+      - name: Build drift Docker image
+        run: docker build -f Dockerfile.drift -t veille-drift:ci .
+
       - name: Start container
         run: docker run -d --name veille-smoke -p 8000:8000 veille:ci
 

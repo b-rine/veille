@@ -27,10 +27,9 @@ services:
         condition: service_healthy
 
   drift:
-    build: .
-    command: python -m drift.detector
-    healthcheck:
-      disable: true
+    build:
+      context: .
+      dockerfile: Dockerfile.drift
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
       DRIFT_INTERVAL_SECONDS: 300

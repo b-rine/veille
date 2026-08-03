@@ -7,7 +7,6 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
 COPY model/ ./model/
-COPY drift/ ./drift/
 
 RUN adduser --disabled-password --gecos '' appuser
 USER appuser

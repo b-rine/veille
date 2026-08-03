@@ -101,8 +101,10 @@ veille/
 │   └── init.sql             # Schema: predictions, reference_samples, alerts
 ├── .env.example
 ├── docker-compose.yml
-├── Dockerfile
-└── requirements.txt
+├── Dockerfile               # app image
+├── Dockerfile.drift         # drift image (leaner — no FastAPI/scikit-learn)
+├── requirements.txt
+└── requirements-drift.txt
 ```
 
 ## Configuration
@@ -144,7 +146,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Basic CI (GitHub Actions)
 - [x] Grafana datasource credentials via env vars
 - [x] Continuous traffic mode (`--continuous` flag on the simulator)
-- [ ] Separate drift Dockerfile
+- [x] Separate drift Dockerfile
 - [ ] Deploy automation script
 - [ ] Prometheus `/metrics` endpoint
 

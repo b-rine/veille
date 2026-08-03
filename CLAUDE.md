@@ -229,7 +229,17 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   after `--count`, handles `KeyboardInterrupt` for a clean Ctrl+C exit
   instead of a traceback. Verified live: ~10 req/s target produced ~33
   requests over 5s (some shortfall from per-request latency, not a bug)
-- **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
+- ~~**Separate drift Dockerfile**~~ ✅ — `Dockerfile.drift` + `requirements-drift.txt`
+  (just `psycopg2-binary`, `scipy`, `apscheduler`). Works because `app/__init__.py`
+  is empty, so `from app.db import ...` never pulls in `app/model.py`/`schemas.py`
+  (and their fastapi/pydantic/scikit-learn deps) — copies only `app/__init__.py`
+  - `app/db.py`, not the whole `app/` tree, to fail fast if that ever changes.
+    Verified image size dropped from 645MB to 511MB, and no HEALTHCHECK is
+    inherited so the old `healthcheck: disable: true` workaround is gone. Also
+    removed the now-unnecessary `COPY drift/ ./drift/` from the main `Dockerfile`.
+    Trade-off: `psycopg2-binary`'s version now has to be kept in sync manually
+    across two requirements files. Added a CI step to build `Dockerfile.drift`
+    too, matching the existing app image build check
 - **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`
 - **Prometheus `/metrics` endpoint** — swapping the custom JSON logs for a `/metrics` endpoint + Prometheus + Alertmanager would make the stack look production-grade for interviews
 

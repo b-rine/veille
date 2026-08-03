@@ -1,0 +1,15 @@
+FROM python:3.11-slim
+
+WORKDIR /app
+
+COPY requirements-drift.txt .
+RUN pip install --no-cache-dir -r requirements-drift.txt
+
+COPY app/__init__.py ./app/__init__.py
+COPY app/db.py ./app/db.py
+COPY drift/ ./drift/
+
+RUN adduser --disabled-password --gecos '' appuser
+USER appuser
+
+CMD ["python", "-m", "drift.detector"]
