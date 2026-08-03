@@ -14,6 +14,17 @@ def _load():
     return _clf
 
 
+def warm_up():
+    """Force the model config and pickle to load now, rather than lazily on
+    the first /predict request. Called at app startup so a typo'd
+    ACTIVE_MODEL or a missing/corrupt model.pkl crashes the container at
+    startup (visible in logs/orchestrator status) instead of surfacing as a
+    500 on the first real request while /health reports green.
+    """
+    get_config()
+    _load()
+
+
 def predict(features: dict[str, float]) -> PredictResponse:
     config = get_config()
     clf = _load()

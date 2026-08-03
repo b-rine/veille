@@ -1,3 +1,4 @@
+import json
 import os
 import time
 from contextlib import contextmanager
@@ -138,6 +139,19 @@ def prune_drift_scores(retention_days: int):
 
 
 def seed_reference_if_empty():
+    from app.config import ACTIVE_MODEL, get_config
+
+    if ACTIVE_MODEL != "iris":
+        print(
+            json.dumps(
+                {
+                    "event": "skip_seed",
+                    "reason": f"no built-in reference dataset for model {ACTIVE_MODEL!r}",
+                }
+            )
+        )
+        return
+
     with get_conn() as conn:
         if conn is None:
             return
@@ -146,8 +160,6 @@ def seed_reference_if_empty():
             if cur.fetchone()[0] > 0:
                 return
             from sklearn.datasets import load_iris
-
-            from app.config import get_config
 
             iris = load_iris()
             feature_names = get_config().feature_names

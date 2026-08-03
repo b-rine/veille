@@ -42,6 +42,19 @@ def test_validate_features_rejects_empty_dict():
         validate_features({}, ["sepal_length"])
 
 
+def test_validate_features_rejects_non_finite_value():
+    with pytest.raises(ValueError, match="not finite"):
+        validate_features(
+            {
+                "sepal_length": float("nan"),
+                "sepal_width": 3.5,
+                "petal_length": 1.4,
+                "petal_width": 0.2,
+            },
+            ["sepal_length", "sepal_width", "petal_length", "petal_width"],
+        )
+
+
 def test_response_fields():
     resp = PredictResponse(prediction=0, class_name="setosa", confidence=1.0)
     assert isinstance(resp.prediction, int)

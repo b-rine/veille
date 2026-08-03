@@ -9,6 +9,7 @@ import os
 import pytest
 
 import app.db as db
+from app import config
 
 pytestmark = pytest.mark.skipif(
     not os.getenv("POSTGRES_DSN"),
@@ -79,3 +80,12 @@ def test_seed_reference_if_empty_is_idempotent():
     rows = db.fetch_reference_samples()
 
     assert len(rows) == 150
+
+
+def test_seed_reference_if_empty_skips_for_non_iris_model(monkeypatch):
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "some-other-model")
+
+    db.seed_reference_if_empty()
+
+    rows = db.fetch_reference_samples()
+    assert rows == []

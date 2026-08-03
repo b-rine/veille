@@ -1,3 +1,5 @@
+import math
+
 from pydantic import BaseModel
 
 
@@ -20,4 +22,11 @@ def validate_features(features: dict, feature_names: list[str]) -> None:
             parts.append(f"unexpected: {sorted(extra)}")
         raise ValueError(
             f"Feature mismatch ({', '.join(parts)}); expected: {sorted(feature_names)}"
+        )
+    non_finite = sorted(
+        name for name, value in features.items() if not math.isfinite(value)
+    )
+    if non_finite:
+        raise ValueError(
+            f"Feature value(s) not finite (NaN/Infinity not allowed): {non_finite}"
         )
