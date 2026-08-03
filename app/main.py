@@ -1,8 +1,11 @@
 import time
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Response
+from fastapi import FastAPI, Request, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 
 import app.db as db
 import app.model as model_service
@@ -14,6 +17,7 @@ PREDICT_REQUESTS = Counter(
 PREDICT_LATENCY = Histogram(
     "predict_latency_seconds", "Prediction request latency in seconds"
 )
+limiter = Limiter(key_func=get_remote_address)
 
 
 @asynccontextmanager
@@ -28,6 +32,8 @@ app = FastAPI(
     description="ML Observability Platform — prediction API",
     lifespan=lifespan,
 )
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
 
 @app.get("/health")
@@ -41,7 +47,8 @@ def metrics():
 
 
 @app.post("/predict", response_model=PredictResponse)
-def predict(req: PredictRequest):
+@limiter.limit("30/minute")
+def predict(request: Request, req: PredictRequest):
     t0 = time.perf_counter()
     result = model_service.predict(req)
     latency_s = time.perf_counter() - t0

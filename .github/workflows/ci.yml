@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - uses: trunk-io/trunk-action@v1
+      - uses: trunk-io/trunk-action@04ba50e7658c81db7356da96657e6e77f220bfa3 # v1
 
   test:
     name: Test
@@ -93,3 +93,49 @@ jobs:
 
       - name: Stop container
         run: docker stop veille-smoke
+
+  push-image:
+    name: Push Image
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    needs: [test, build]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Train model
+        run: pip install -r requirements.txt && python model/train.py
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      - name: Build and push image
+        run: |
+          docker compose build
+          docker push ghcr.io/b-rine/veille:latest
+          docker push ghcr.io/b-rine/veille-drift:latest
+
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    needs: push-image
+    steps:
+      - name: Deploy to Oracle VM
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
+        with:
+          host: ${{ secrets.ORACLE_HOST }}
+          username: ${{ secrets.ORACLE_SSH_USER }}
+          key: ${{ secrets.ORACLE_SSH_KEY }}
+          script: |
+            cd ~/veille
+            git pull
+            docker compose pull
+            docker compose up -d --no-build
