@@ -26,8 +26,10 @@ adapter (request schema, DB tables, drift logic, dashboard) while sharing
 the same underlying infrastructure (Postgres, the `alerts`/`drift_scores`
 tables, Docker Compose, the drift-job scheduling pattern). Full design in
 `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`
-and `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
-— **not yet implemented**, specs only as of this writing.
+(tabular adapter — **implemented**, see Roadmap notes below) and
+`docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
+(object detection adapter — **not yet implemented**, spec only as of this
+writing).
 
 ## How we're working
 
@@ -186,7 +188,7 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 ## Roadmap notes
 
-**Current initiative — generalizable platform (⏳ not started, specs written):**
+**Current initiative — generalizable platform (tabular adapter ✅ done, object detection ⏳ not started):**
 
 - ~~**Tabular classification adapter**~~ ✅ — generalized `PredictRequest`/DB
   schema/drift detector/Grafana panels away from Iris-only hardcoding.
