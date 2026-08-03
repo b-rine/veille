@@ -74,6 +74,12 @@ python scripts/simulate_traffic.py --phase shifted
 
 After the shifted phase, wait up to 5 minutes for the drift job to fire. Check the **Feature Drift Scores** and **Active Alerts** panels in Grafana; widen the time range to **Last 24h** if panels show "No data".
 
+For a live demo, `--continuous` sends traffic indefinitely at a configurable rate instead of stopping after `--count` requests — stop it with Ctrl+C:
+
+```bash
+python scripts/simulate_traffic.py --phase normal --continuous --rate 5
+```
+
 ## Project Structure
 
 ```text
@@ -127,17 +133,17 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 ## Roadmap
 
-- [ ] Pin the Grafana image tag
-- [ ] Chi-squared score panel in Grafana
-- [ ] Confidence score panel in Grafana
-- [ ] Alert deduplication cooldown
-- [ ] Remove `sys.path` hack in `drift/detector.py`
-- [ ] `make setup` target for onboarding
+- [x] Pin the Grafana image tag
+- [x] Chi-squared score panel in Grafana
+- [x] Confidence score panel in Grafana
+- [x] Alert deduplication cooldown
+- [x] Remove `sys.path` hack in `drift/detector.py`
+- [x] `make setup` target for onboarding
 - [x] Unit test suite (pytest — schemas, model, API, drift logic)
 - [ ] Integration tests for drift logic (drift tests currently use mocks; true DB-backed tests remain)
 - [x] Basic CI (GitHub Actions)
-- [ ] Grafana datasource credentials via env vars
-- [ ] Continuous traffic mode (`--continuous` flag on the simulator)
+- [x] Grafana datasource credentials via env vars
+- [x] Continuous traffic mode (`--continuous` flag on the simulator)
 - [ ] Separate drift Dockerfile
 - [ ] Deploy automation script
 - [ ] Prometheus `/metrics` endpoint

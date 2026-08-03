@@ -25,12 +25,38 @@ def send_request(url: str, features: dict) -> int:
         return json.loads(resp.read())["prediction"]
 
 
+def build_features(phase: str, X: np.ndarray, rng: np.random.Generator) -> dict:
+    row = X[rng.integers(len(X))].copy()
+
+    if phase == "normal":
+        row += rng.normal(0, 0.05, size=row.shape)
+        row = np.maximum(row, 0.01)
+    else:
+        row[2] *= 3  # petal_length
+        row[3] *= 3  # petal_width
+
+    return {
+        "sepal_length": float(row[0]),
+        "sepal_width": float(row[1]),
+        "petal_length": float(row[2]),
+        "petal_width": float(row[3]),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--phase", choices=["normal", "shifted"], required=True)
     parser.add_argument("--url", default="http://localhost:8000")
     parser.add_argument("--count", type=int, default=200)
     parser.add_argument("--delay", type=float, default=50, help="ms between requests")
+    parser.add_argument(
+        "--continuous",
+        action="store_true",
+        help="run indefinitely at --rate req/s instead of stopping after --count",
+    )
+    parser.add_argument(
+        "--rate", type=float, default=5.0, help="requests per second when --continuous"
+    )
     args = parser.parse_args()
 
     iris = load_iris()
@@ -39,23 +65,27 @@ def main():
 
     counts = Counter()
 
+    if args.continuous:
+        delay_seconds = 1 / args.rate if args.rate > 0 else 0
+        i = 0
+        try:
+            while True:
+                features = build_features(args.phase, X, rng)
+                prediction = send_request(args.url, features)
+                counts[prediction] += 1
+                i += 1
+
+                dist = " | ".join(f"{CLASSES[c]}: {counts[c]}" for c in sorted(counts))
+                print(f"[{i}] {dist}", flush=True)
+
+                if delay_seconds > 0:
+                    time.sleep(delay_seconds)
+        except KeyboardInterrupt:
+            print(f"\nStopped after {i} requests.")
+        return
+
     for i in range(args.count):
-        row = X[rng.integers(len(X))].copy()
-
-        if args.phase == "normal":
-            row += rng.normal(0, 0.05, size=row.shape)
-            row = np.maximum(row, 0.01)
-        else:
-            row[2] *= 3  # petal_length
-            row[3] *= 3  # petal_width
-
-        features = {
-            "sepal_length": float(row[0]),
-            "sepal_width": float(row[1]),
-            "petal_length": float(row[2]),
-            "petal_width": float(row[3]),
-        }
-
+        features = build_features(args.phase, X, rng)
         prediction = send_request(args.url, features)
         counts[prediction] += 1
 

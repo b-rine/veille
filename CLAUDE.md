@@ -224,7 +224,11 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   parameterization live — psycopg2 can't parameterize directly inside an
   `INTERVAL '...'` string literal, so the retention value multiplies a
   1-day interval instead
-- **Continuous traffic mode** — a `--continuous` flag on the simulator with a configurable req/s rate, so the dashboard updates live during a demo
+- ~~**Continuous traffic mode**~~ ✅ — `--continuous`/`--rate` flags on
+  `scripts/simulate_traffic.py`; loops indefinitely instead of stopping
+  after `--count`, handles `KeyboardInterrupt` for a clean Ctrl+C exit
+  instead of a traceback. Verified live: ~10 req/s target produced ~33
+  requests over 5s (some shortfall from per-request latency, not a bug)
 - **Separate drift Dockerfile** — the drift container ships uvicorn and FastAPI it doesn't need; a `Dockerfile.drift` would be leaner and avoids the `healthcheck: disable` workaround
 - **Deploy automation** — replace the manual `scp` steps with a `deploy.sh` or GitHub Actions workflow using `docker context use`
 - **Prometheus `/metrics` endpoint** — swapping the custom JSON logs for a `/metrics` endpoint + Prometheus + Alertmanager would make the stack look production-grade for interviews
