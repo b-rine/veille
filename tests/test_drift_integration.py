@@ -35,13 +35,19 @@ def _clean_state():
 
 
 def _seed_predictions(prediction: int, count: int, feature_scale: float = 1.0):
+    from app.config import get_config
+
+    label = get_config().class_names[prediction]
     for _ in range(count):
         db.insert_prediction(
-            sepal_length=5.1 * feature_scale,
-            sepal_width=3.5 * feature_scale,
-            petal_length=1.4 * feature_scale,
-            petal_width=0.2 * feature_scale,
+            features={
+                "sepal_length": 5.1 * feature_scale,
+                "sepal_width": 3.5 * feature_scale,
+                "petal_length": 1.4 * feature_scale,
+                "petal_width": 0.2 * feature_scale,
+            },
             prediction=prediction,
+            prediction_label=label,
             confidence=0.9,
             latency_ms=5.0,
         )
