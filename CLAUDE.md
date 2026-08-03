@@ -7,11 +7,27 @@ it's still around. This file tracks _implementation_ state.
 
 ## What this project is
 
-Veille is a portfolio project: an ML observability platform built around an
-intentionally trivial model (Iris RandomForestClassifier). The point isn't
-the model — it's the serving/logging/drift-detection/dashboard layer around
-it. Built as a deliberate resume gap-filler (data/orchestration layer of ML
-systems), second in a sequence after a prior project called Visionnaire.
+Veille is a portfolio project: an ML observability platform, originally
+built around one intentionally trivial model (Iris RandomForestClassifier).
+The point isn't the model — it's the serving/logging/drift-detection/
+dashboard layer around it. Built as a deliberate resume gap-filler
+(data/orchestration layer of ML systems), second in a sequence after a
+prior project called Visionnaire.
+
+**Current direction (as of 2026-08-02):** Veille is being generalized from
+"an observability platform for one hardcoded Iris model" into "an
+observability platform for _any_ model" — starting with tabular
+classifiers (any scikit-learn-style model, not just Iris), then object
+detection as proof it generalizes beyond tabular data, with room for more
+model types after that. The mechanism is a **task-type adapter**
+architecture: each model is a self-contained package (`models/<name>/` +
+`config.yaml` declaring its `task_type`), and each task type gets its own
+adapter (request schema, DB tables, drift logic, dashboard) while sharing
+the same underlying infrastructure (Postgres, the `alerts`/`drift_scores`
+tables, Docker Compose, the drift-job scheduling pattern). Full design in
+`docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`
+and `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
+— **not yet implemented**, specs only as of this writing.
 
 ## How we're working
 
@@ -169,6 +185,24 @@ Grafana will be at `http://<vm-ip>:3000`, the API at `http://<vm-ip>:8000`.
 For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 ## Roadmap notes
+
+**Current initiative — generalizable platform (⏳ not started, specs written):**
+
+- **Tabular classification adapter** — generalize `PredictRequest`/DB
+  schema/drift detector/Grafana panels away from Iris-only hardcoding to any
+  scikit-learn-style classifier over a configurable feature set. Design:
+  `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`.
+- **Object detection adapter** — second adapter (YOLOv8n via `ultralytics`),
+  proving the platform generalizes beyond tabular data. New
+  `detection_requests`/`detections` tables, output-level drift stats (no
+  embeddings), separate Docker Compose profile so the tabular path doesn't
+  pay torch's dependency cost. Design:
+  `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`.
+- Both share a **task-type adapter** architecture: model packages under
+  `models/<name>/` with a `config.yaml` declaring `task_type`; the
+  `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
+  already task-type-agnostic and need no changes for either adapter, or any
+  future one.
 
 - ~~**Pin the Grafana image tag**~~ ✅ — `grafana/grafana-oss` is deprecated as of
   Grafana 12.4.0 in favor of the unified `grafana/grafana` repo (same OSS

@@ -4,6 +4,8 @@ An ML observability platform demonstrating prediction serving, structured loggin
 
 > _Veille_ (French: "watch" / "monitoring") — is my model still behaving the way it should in production?
 
+Currently built around one example model (Iris RandomForestClassifier). Under active development to generalize into a platform that supports swapping in other models — starting with any tabular classifier, then object detection — without changing the surrounding observability layer. See the Roadmap below.
+
 ## Architecture
 
 ```text
@@ -134,6 +136,13 @@ uvicorn app.main:app --reload
 Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for quick iteration on the model or API layer.
 
 ## Roadmap
+
+**In progress — generalizing beyond the Iris model:**
+
+- [ ] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
+- [ ] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
+
+**Done:**
 
 - [x] Pin the Grafana image tag
 - [x] Chi-squared score panel in Grafana
