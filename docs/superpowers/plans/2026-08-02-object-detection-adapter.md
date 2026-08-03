@@ -376,7 +376,7 @@ Expected: 2 passed. (No `ultralytics` install needed — `_load()` is mocked out
 
 - [ ] **Step 5: Create `requirements-vision.txt`**
 
-```
+```text
 fastapi==0.138.1
 uvicorn[standard]==0.49.0
 psycopg2-binary==2.9.10
@@ -1221,7 +1221,7 @@ Also add `ACTIVE_MODEL: iris` to the existing `app` and `drift` services' `envir
 
 In `.env.example`, add near the top:
 
-```
+```dotenv
 # Which model adapter to run by default (`docker compose up` with no
 # --profile flag). Override on the command line with `docker compose
 # --profile vision up` to run the vision stack instead.
@@ -1718,12 +1718,10 @@ The object detection adapter runs as a separate Compose profile:
 ```bash
 docker compose --profile vision up --build
 ```
-````
 
 ```bash
 curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 ```
-
 ````
 
 - [ ] **Step 8: Commit**
@@ -1731,4 +1729,4 @@ curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 ```bash
 git add tests/test_vision_real_inference.py CLAUDE.md README.md
 git commit -m "test: add real YOLOv8n inference test; docs: mark object detection adapter done"
-````
+```

@@ -137,13 +137,13 @@ Expected: FAIL with `ModuleNotFoundError: No module named 'app.config'` (or `Imp
 
 In `requirements.txt`, after the `prometheus-client==0.25.0` line, add:
 
-```
+```text
 PyYAML==6.0.2
 ```
 
 In `requirements-drift.txt`, after the `apscheduler==3.10.4` line, add:
 
-```
+```text
 PyYAML==6.0.2
 ```
 
@@ -1444,7 +1444,7 @@ This task has one open risk carried over from the design spec: whether Grafana's
 
 Find the panel with `"id": 3, "title": "Prediction Class Distribution"`. Replace its `rawSql` value:
 
-```
+```sql
 SELECT date_trunc('minute', ts) AS time, prediction_label, COUNT(*) AS count\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1, 2\nORDER BY 1
 ```
 
@@ -1454,7 +1454,7 @@ SELECT date_trunc('minute', ts) AS time, prediction_label, COUNT(*) AS count\nFR
 
 Find the panel with `"id": 4, "title": "Feature Drift Scores (KS statistic)"`. Replace its `rawSql` value:
 
-```
+```sql
 SELECT ts AS time, metric_name, score\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name LIKE 'ks_%'\nORDER BY ts
 ```
 
