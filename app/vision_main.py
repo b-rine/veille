@@ -1,0 +1,70 @@
+import pathlib
+import tempfile
+import time
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, File, Response, UploadFile
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
+
+import app.db as db
+import app.vision_db as vision_db
+from app.vision_model import detect
+
+DETECTION_REQUESTS = Counter(
+    "detection_requests_total", "Total object detection requests"
+)
+DETECTION_LATENCY = Histogram(
+    "detection_latency_seconds", "Object detection request latency in seconds"
+)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    db.init_pool()
+    vision_db.seed_reference_detections_if_empty()
+    yield
+
+
+app = FastAPI(
+    title="Veille (vision)",
+    description="ML Observability Platform — object detection API",
+    lifespan=lifespan,
+)
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+
+@app.get("/metrics")
+def metrics():
+    return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+
+@app.post("/predict")
+async def predict(file: UploadFile = File(...)):
+    t0 = time.perf_counter()
+    suffix = pathlib.Path(file.filename or "image.jpg").suffix
+    with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
+        tmp.write(await file.read())
+        tmp.flush()
+        detections = detect(tmp.name)
+    latency_s = time.perf_counter() - t0
+    latency_ms = round(latency_s * 1000, 3)
+
+    vision_db.insert_detection_request(detections, len(detections), latency_ms)
+    DETECTION_REQUESTS.inc()
+    DETECTION_LATENCY.observe(latency_s)
+
+    return {
+        "detections": [
+            {
+                "class_name": d.class_name,
+                "confidence": round(d.confidence, 4),
+                "bbox": d.bbox,
+            }
+            for d in detections
+        ],
+        "latency_ms": latency_ms,
+    }
