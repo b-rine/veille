@@ -236,18 +236,20 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   `ACTIVE_MODEL` wasn't actually wired into `docker-compose.yml` despite
   being the whole point of the adapter. All 8 were fixed in one follow-up
   pass and re-reviewed clean.
-- **Drift detector fail-fast gap** — `app/main.py`'s `lifespan` now validates
-  the model config/pickle at startup (`model.warm_up()`), but
-  `drift/detector.py`'s `main()` still doesn't — it only calls `init_pool()`
-  before starting the scheduler. A bad `ACTIVE_MODEL` or missing/corrupt
-  config currently lets the drift container start and pass its healthcheck,
-  then fail _silently_ forever: APScheduler's default executor catches
-  exceptions inside scheduled jobs and just logs them rather than crashing
-  the process, so there's no visible signal at all, not even a restart loop.
+- ~~**Drift detector fail-fast gap**~~ ✅ — `app/main.py`'s `lifespan`
+  already validated the model config/pickle at startup (`model.warm_up()`),
+  but `drift/detector.py`'s `main()` only called `init_pool()` before
+  starting the scheduler. A bad `ACTIVE_MODEL` or missing/corrupt config
+  let the drift container start and pass its healthcheck, then fail
+  _silently_ forever: APScheduler's default executor catches exceptions
+  inside scheduled jobs and just logs them rather than crashing the
+  process, so there was no visible signal at all, not even a restart loop.
   Caught in the final whole-branch review for the tabular adapter plan;
   correctly left unfixed there since it was out of that finding's scope
-  (API-only), but worth its own small fix — mirror `warm_up()`'s pattern in
-  `drift/detector.py`'s `main()` before `scheduler.start()`.
+  (API-only). Fixed by calling `get_config()` in `main()` before
+  `init_pool()`/`scheduler.start()` — doesn't need `model.warm_up()`'s
+  model.pkl load since the drift job never calls `predict()`, only reads
+  `feature_names`/`class_names` off the config.
 - **Object detection adapter** — second adapter (YOLOv8n via `ultralytics`),
   proving the platform generalizes beyond tabular data. New
   `detection_requests`/`detections` tables, output-level drift stats (no
