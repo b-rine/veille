@@ -17,25 +17,62 @@ services:
       retries: 10
 
   app:
+    profiles: [tabular]
     build: .
     image: ghcr.io/b-rine/veille:latest
     ports:
       - 8000:8000
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
-      ACTIVE_MODEL: ${ACTIVE_MODEL:-iris}
+      ACTIVE_MODEL: iris
     depends_on:
       postgres:
         condition: service_healthy
 
   drift:
+    profiles: [tabular]
     build:
       context: .
       dockerfile: Dockerfile.drift
     image: ghcr.io/b-rine/veille-drift:latest
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
-      ACTIVE_MODEL: ${ACTIVE_MODEL:-iris}
+      ACTIVE_MODEL: iris
+      DRIFT_INTERVAL_SECONDS: 300
+      DRIFT_KS_THRESHOLD: 0.3
+      DRIFT_CHI_PVALUE: 0.05
+      DRIFT_WINDOW: 100
+      ALERT_COOLDOWN_SECONDS: 1800
+      DRIFT_SCORES_RETENTION_DAYS: 30
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  app-vision:
+    profiles: [vision]
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    ports:
+      - 8000:8000
+    environment:
+      ACTIVE_MODEL: yolov8n
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  drift-vision:
+    profiles: [vision]
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    command: python -m drift.vision_detector
+    healthcheck:
+      disable: true
+    environment:
+      ACTIVE_MODEL: yolov8n
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
       DRIFT_INTERVAL_SECONDS: 300
       DRIFT_KS_THRESHOLD: 0.3
       DRIFT_CHI_PVALUE: 0.05
