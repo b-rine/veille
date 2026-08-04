@@ -202,7 +202,6 @@
           "unit": "short",
           "min": 0,
           "max": 1,
-          "displayName": "${__field.labels.metric_name}",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
@@ -226,7 +225,7 @@
         {
           "refId": "A",
           "datasource": { "type": "postgres", "uid": "veille-postgres" },
-          "rawSql": "SELECT ts AS time, metric_name, score\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name IN ('chi_class_distribution_pvalue', 'chi_class_distribution_stat')\nORDER BY ts",
+          "rawSql": "SELECT ts AS time, score AS chi_pvalue\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name = 'chi_class_distribution_pvalue'\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
         }
