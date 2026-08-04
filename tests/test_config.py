@@ -19,7 +19,7 @@ def _write_config(tmp_path, name, content):
     return model_dir
 
 
-def test_load_config_valid(tmp_path, monkeypatch):
+def test_load_config_valid_tabular(tmp_path, monkeypatch):
     _write_config(
         tmp_path,
         "iris",
@@ -42,6 +42,27 @@ def test_load_config_valid(tmp_path, monkeypatch):
         "petal_width",
     ]
     assert result.class_names == ["setosa", "versicolor", "virginica"]
+    assert result.model_file is None
+
+
+def test_load_config_valid_object_detection(tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        "yolov8n",
+        """
+        task_type: object_detection
+        model_file: yolov8n.pt
+        """,
+    )
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "yolov8n")
+
+    result = config.load_config()
+
+    assert result.task_type == "object_detection"
+    assert result.model_file == "yolov8n.pt"
+    assert result.feature_names is None
+    assert result.class_names is None
 
 
 def test_load_config_missing_file(tmp_path, monkeypatch):
@@ -57,9 +78,7 @@ def test_load_config_unsupported_task_type(tmp_path, monkeypatch):
         tmp_path,
         "mystery",
         """
-        task_type: object_detection
-        feature_names: []
-        class_names: []
+        task_type: some_future_task_type
         """,
     )
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
@@ -84,6 +103,6 @@ def test_get_config_caches_result(tmp_path, monkeypatch):
 
     first = config.get_config()
     (tmp_path / "iris" / "config.yaml").unlink()
-    second = config.get_config()  # would raise FileNotFoundError if not cached
+    second = config.get_config()
 
     assert first is second

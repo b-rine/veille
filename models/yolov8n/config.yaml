@@ -1,0 +1,2 @@
+task_type: object_detection
+model_file: yolov8n.pt

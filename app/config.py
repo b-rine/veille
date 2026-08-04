@@ -6,16 +6,21 @@ import yaml
 ACTIVE_MODEL = os.getenv("ACTIVE_MODEL", "iris")
 MODELS_DIR = pathlib.Path(__file__).parent.parent / "models"
 
-SUPPORTED_TASK_TYPES = {"tabular_classification"}
+SUPPORTED_TASK_TYPES = {"tabular_classification", "object_detection"}
 
 
 class ModelConfig:
     def __init__(
-        self, task_type: str, feature_names: list[str], class_names: list[str]
+        self,
+        task_type: str,
+        feature_names: list[str] | None = None,
+        class_names: list[str] | None = None,
+        model_file: str | None = None,
     ):
         self.task_type = task_type
         self.feature_names = feature_names
         self.class_names = class_names
+        self.model_file = model_file
 
 
 def model_dir() -> pathlib.Path:
@@ -40,8 +45,9 @@ def load_config() -> ModelConfig:
         )
     return ModelConfig(
         task_type=task_type,
-        feature_names=raw["feature_names"],
-        class_names=raw["class_names"],
+        feature_names=raw.get("feature_names"),
+        class_names=raw.get("class_names"),
+        model_file=raw.get("model_file"),
     )
 
 
