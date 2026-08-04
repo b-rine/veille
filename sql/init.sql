@@ -33,3 +33,34 @@ CREATE TABLE IF NOT EXISTS drift_scores (
     metric_name TEXT NOT NULL,
     score       FLOAT NOT NULL
 );
+
+-- Object detection: one row per prediction request (image), with the
+-- resulting detections in a separate one-to-many table.
+CREATE TABLE IF NOT EXISTS detection_requests (
+    id              SERIAL PRIMARY KEY,
+    ts              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    detection_count INTEGER NOT NULL,
+    latency_ms      FLOAT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS detections (
+    id          SERIAL PRIMARY KEY,
+    request_id  INTEGER NOT NULL REFERENCES detection_requests(id) ON DELETE CASCADE,
+    class_name  TEXT NOT NULL,
+    confidence  FLOAT NOT NULL,
+    bbox_x1     FLOAT NOT NULL,
+    bbox_y1     FLOAT NOT NULL,
+    bbox_x2     FLOAT NOT NULL,
+    bbox_y2     FLOAT NOT NULL
+);
+
+-- Reference distribution for the vision adapter's drift checks: computed
+-- once (at seed time) by running the detector over the two sample images
+-- bundled with the ultralytics package, mirroring how the tabular
+-- adapter's reference_samples table captures a baseline distribution.
+CREATE TABLE IF NOT EXISTS reference_detections (
+    id          SERIAL PRIMARY KEY,
+    image_name  TEXT NOT NULL,
+    class_name  TEXT NOT NULL,
+    confidence  FLOAT NOT NULL
+);
