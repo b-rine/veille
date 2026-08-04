@@ -98,6 +98,7 @@
       "fieldConfig": {
         "defaults": {
           "unit": "short",
+          "displayName": "${__field.labels.class_name}",
           "custom": {
             "lineWidth": 0,
             "fillOpacity": 80,
@@ -122,7 +123,7 @@
     },
     {
       "id": 5,
-      "title": "Drift Scores",
+      "title": "Detection Drift Scores (KS)",
       "type": "timeseries",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
       "datasource": { "type": "postgres", "uid": "veille-postgres" },
@@ -131,6 +132,7 @@
           "unit": "short",
           "min": 0,
           "max": 1,
+          "displayName": "${__field.labels.metric_name}",
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
@@ -161,10 +163,80 @@
       ]
     },
     {
+      "id": 7,
+      "title": "Detection Confidence",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "custom": { "lineWidth": 1, "fillOpacity": 10 }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "single" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "rawSql": "SELECT date_trunc('minute', dr.ts) AS time, AVG(d.confidence) AS avg_confidence\nFROM detections d\nJOIN detection_requests dr ON dr.id = d.request_id\nWHERE $__timeFilter(dr.ts)\nGROUP BY 1\nORDER BY 1",
+          "rawQuery": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Detection Drift Scores (Chi-squared)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "max": 1,
+          "displayName": "${__field.labels.metric_name}",
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "thresholdsStyle": { "mode": "line" }
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "red", "value": null },
+              { "color": "green", "value": 0.05 }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": { "mode": "multi" },
+        "legend": { "displayMode": "list", "placement": "bottom" }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "rawSql": "SELECT ts AS time, metric_name, score\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name IN ('chi_class_distribution_pvalue', 'chi_class_distribution_stat')\nORDER BY ts",
+          "rawQuery": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
       "id": 6,
       "title": "Active Alerts",
       "type": "table",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
       "datasource": { "type": "postgres", "uid": "veille-postgres" },
       "fieldConfig": { "defaults": {}, "overrides": [] },
       "options": { "footer": { "show": false } },
