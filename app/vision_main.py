@@ -43,11 +43,11 @@ def metrics():
 
 
 @app.post("/predict")
-async def predict(file: UploadFile = File(...)):
+def predict(file: UploadFile = File(...)):
     t0 = time.perf_counter()
     suffix = pathlib.Path(file.filename or "image.jpg").suffix
     with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
-        tmp.write(await file.read())
+        tmp.write(file.file.read())
         tmp.flush()
         detections = detect(tmp.name)
     latency_s = time.perf_counter() - t0
