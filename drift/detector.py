@@ -99,6 +99,10 @@ def check_drift():
 
 
 def main():
+    # Force config load now: a bad ACTIVE_MODEL would otherwise only surface
+    # inside check_drift(), where APScheduler's default executor swallows
+    # exceptions and just logs them instead of crashing the process.
+    get_config()
     init_pool()
     print(
         json.dumps(

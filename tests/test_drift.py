@@ -145,3 +145,16 @@ def test_prunes_old_drift_scores_every_cycle():
         with patch("drift.detector.prune_drift_scores") as mock_prune:
             check_drift()
             mock_prune.assert_called_once_with(detector.DRIFT_SCORES_RETENTION_DAYS)
+
+
+def test_main_fails_fast_on_bad_config():
+    with (
+        patch(
+            "drift.detector.get_config", side_effect=FileNotFoundError
+        ) as mock_config,
+        patch("drift.detector.init_pool") as mock_init_pool,
+    ):
+        with pytest.raises(FileNotFoundError):
+            detector.main()
+        mock_config.assert_called_once()
+        mock_init_pool.assert_not_called()
