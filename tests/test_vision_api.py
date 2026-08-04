@@ -9,8 +9,14 @@ from app.vision_model import Detection
 
 @pytest.fixture
 def client():
-    with TestClient(app) as c:
-        yield c
+    # seed_reference_detections_if_empty() runs unconditionally in the app's
+    # lifespan; when POSTGRES_DSN is set (e.g. in CI) it queries real
+    # Postgres and, finding reference_detections empty, imports ultralytics
+    # to seed it. These are API-layer unit tests with detect() mocked
+    # per-test -- they shouldn't need ultralytics installed or real seeding.
+    with patch("app.vision_main.vision_db.seed_reference_detections_if_empty"):
+        with TestClient(app) as c:
+            yield c
 
 
 def test_health(client):
