@@ -66,10 +66,7 @@ services:
     profiles: [vision]
     build:
       context: .
-      dockerfile: Dockerfile.vision
-    command: python -m drift.vision_detector
-    healthcheck:
-      disable: true
+      dockerfile: Dockerfile.vision-drift
     environment:
       ACTIVE_MODEL: ${ACTIVE_MODEL:-yolov8n}
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
