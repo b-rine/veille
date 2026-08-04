@@ -178,6 +178,16 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > and how to actually roll this out to the live VM is a decision for the
 > project owner, not something automated here.
 
+The object-detection-adapter branch's new tables (`detection_requests`,
+`detections`, `reference_detections`) are additive only — no existing table
+is altered, so no volume wipe is needed for this one. But the same
+empty-data-directory-only mechanism applies: an already-deployed host with an
+existing `postgres_data` volume won't get these tables automatically, so the
+`vision` profile will hard-fail there (`relation "detection_requests" does
+not exist`) until the new DDL is applied manually once, e.g.
+`docker compose exec -T postgres psql -U veille -d veille < sql/init.sql`
+(safe to re-run — every statement is `CREATE TABLE IF NOT EXISTS`).
+
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
 ### Provider comparison
@@ -268,6 +278,33 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   to `.gitignore` — running the real-inference test or traffic simulator
   locally downloads `yolov8n.pt` to the repo root, which wasn't previously
   ignored.
+  A final whole-branch review caught several follow-up gaps, all fixed in one
+  pass: CI's `deploy` job now passes `--profile tabular` explicitly on the
+  `docker compose` invocations rather than relying on `.env`'s
+  `COMPOSE_PROFILES` (the live VM's pre-existing `.env` predates this branch
+  and lacks that var, which would've silently frozen `app`/`drift` on their
+  merge-time image); `drift-vision` now builds from a new lean
+  `Dockerfile.vision-drift`/`requirements-vision-drift.txt` (mirrors
+  `Dockerfile.drift`'s pattern — `drift/vision_detector.py` never imports
+  `ultralytics`/`app.vision_model`, so it doesn't need torch's ~9GB image
+  cost); `requirements-vision.txt` now pins `PyYAML==6.0.2` explicitly
+  instead of relying on it arriving transitively via `ultralytics`
+  (`app/config.py` imports it directly, same reasoning as the other two
+  requirements files); and vision's `/predict` handler in `app/vision_main.py`
+  changed from `async def` to plain `def` (with `file.file.read()` instead of
+  `await file.read()`) so FastAPI dispatches it to a worker thread instead of
+  blocking the event loop for the duration of each YOLO inference call,
+  matching the tabular adapter's `/predict` handler.
+  `Dockerfile.vision`/`Dockerfile.vision-drift` remain intentionally excluded
+  from `.github/workflows/ci.yml`'s `build` job — a deliberate scope decision
+  from this plan's own Global Constraints, not an oversight — to keep CI fast
+  for the default tabular path (installing torch is slow). This trades off
+  automated build-breakage detection for the vision image, a known and
+  accepted gap.
+  Known accepted gap, worth a future fast-follow: vision's `/predict` has no
+  rate limiting, unlike tabular's `@limiter.limit(...)` in `app/main.py` —
+  each vision request is real ML inference and more expensive per-request
+  than tabular's RandomForest, so this asymmetry is worth closing eventually.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
