@@ -1,0 +1,10 @@
+task_type: tabular_classification
+feature_names:
+  - sepal_length
+  - sepal_width
+  - petal_length
+  - petal_width
+class_names:
+  - setosa
+  - versicolor
+  - virginica

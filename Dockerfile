@@ -6,7 +6,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY app/ ./app/
-COPY model/ ./model/
+COPY models/ ./models/
 
 RUN adduser --disabled-password --gecos '' appuser
 USER appuser

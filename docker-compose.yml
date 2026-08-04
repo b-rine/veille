@@ -23,6 +23,7 @@ services:
       - 8000:8000
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
+      ACTIVE_MODEL: ${ACTIVE_MODEL:-iris}
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,6 +35,7 @@ services:
     image: ghcr.io/b-rine/veille-drift:latest
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
+      ACTIVE_MODEL: ${ACTIVE_MODEL:-iris}
       DRIFT_INTERVAL_SECONDS: 300
       DRIFT_KS_THRESHOLD: 0.3
       DRIFT_CHI_PVALUE: 0.05

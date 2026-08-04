@@ -1,22 +1,17 @@
 CREATE TABLE IF NOT EXISTS predictions (
-    id          SERIAL PRIMARY KEY,
-    ts          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    sepal_length FLOAT NOT NULL,
-    sepal_width  FLOAT NOT NULL,
-    petal_length FLOAT NOT NULL,
-    petal_width  FLOAT NOT NULL,
-    prediction  INTEGER NOT NULL,
-    confidence  FLOAT NOT NULL,
-    latency_ms  FLOAT NOT NULL
+    id               SERIAL PRIMARY KEY,
+    ts               TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    features         JSONB NOT NULL,
+    prediction       INTEGER NOT NULL,
+    prediction_label TEXT NOT NULL,
+    confidence       FLOAT NOT NULL,
+    latency_ms       FLOAT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS reference_samples (
-    id           SERIAL PRIMARY KEY,
-    sepal_length FLOAT NOT NULL,
-    sepal_width  FLOAT NOT NULL,
-    petal_length FLOAT NOT NULL,
-    petal_width  FLOAT NOT NULL,
-    label        INTEGER NOT NULL
+    id       SERIAL PRIMARY KEY,
+    features JSONB NOT NULL,
+    label    INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS alerts (

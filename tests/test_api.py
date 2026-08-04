@@ -23,21 +23,27 @@ def test_predict_confidence_range(client, iris_sample):
     assert 0.0 < body["confidence"] <= 1.0
 
 
-def test_predict_zero_field_rejected(client, iris_sample):
-    iris_sample["petal_width"] = 0.0
-    resp = client.post("/predict", json=iris_sample)
-    assert resp.status_code == 422
-
-
-def test_predict_negative_field_rejected(client, iris_sample):
-    iris_sample["sepal_length"] = -1.0
-    resp = client.post("/predict", json=iris_sample)
-    assert resp.status_code == 422
-
-
 def test_predict_missing_field_rejected(client, iris_sample):
     del iris_sample["petal_length"]
     resp = client.post("/predict", json=iris_sample)
+    assert resp.status_code == 422
+
+
+def test_predict_extra_feature_rejected(client, iris_sample):
+    iris_sample["bonus_feature"] = 1.0
+    resp = client.post("/predict", json=iris_sample)
+    assert resp.status_code == 422
+
+
+def test_predict_nan_feature_rejected(client):
+    # Python's json module accepts the bare NaN literal (non-standard JSON,
+    # but valid per json.dumps(allow_nan=True)), so send it as a raw body —
+    # client.post(json=...) can't produce this without going through the
+    # same encoder we're testing against.
+    body = '{"sepal_length": NaN, "sepal_width": 3.5, "petal_length": 1.4, "petal_width": 0.2}'
+    resp = client.post(
+        "/predict", content=body, headers={"Content-Type": "application/json"}
+    )
     assert resp.status_code == 422
 
 

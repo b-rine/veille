@@ -5,8 +5,11 @@ import numpy as np
 import pytest
 from sklearn.datasets import load_iris
 
+from app.config import get_config
 from drift import detector
-from drift.detector import FEATURES, check_drift
+from drift.detector import check_drift
+
+FEATURES = get_config().feature_names
 
 _iris = load_iris()
 _REFERENCE = [dict(zip(FEATURES, map(float, row), strict=False)) for row in _iris.data]

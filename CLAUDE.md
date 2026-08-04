@@ -26,8 +26,10 @@ adapter (request schema, DB tables, drift logic, dashboard) while sharing
 the same underlying infrastructure (Postgres, the `alerts`/`drift_scores`
 tables, Docker Compose, the drift-job scheduling pattern). Full design in
 `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`
-and `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
-— **not yet implemented**, specs only as of this writing.
+(tabular adapter — **implemented**, see Roadmap notes below) and
+`docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
+(object detection adapter — **not yet implemented**, spec only as of this
+writing).
 
 ## How we're working
 
@@ -148,6 +150,36 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 
 ## Deployment notes
 
+> **⚠️ BREAKING SCHEMA CHANGE — read this before deploying the tabular-adapter
+> branch anywhere with an existing Postgres volume.**
+>
+> This branch changed `predictions`/`reference_samples` from named float
+> columns to a `features JSONB` column (+ a new `prediction_label` column).
+> `sql/init.sql` only runs via Postgres's `docker-entrypoint-initdb.d`
+> mechanism when the data directory is **empty**. `docker-compose.yml` uses a
+> **persistent named volume** (`postgres_data`), and `.github/workflows/ci.yml`
+> has a live `deploy` job that runs `docker compose pull && docker compose up
+-d --no-build` against the real Oracle Cloud VM on every push to `main` —
+> which does **not** reset volumes.
+>
+> **Net effect if this isn't handled:** merging to `main` silently deploys
+> new code against the _old_ schema on that VM. `/predict` breaks (missing
+> `features` column), the drift job breaks, Grafana panels go blank — and
+> `/health` keeps reporting green the whole time, so nothing looks wrong from
+> the outside.
+>
+> **Before this reaches a host with an existing `postgres_data` volume, wipe
+> it** so `sql/init.sql` re-runs against a fresh, empty database:
+>
+> ```bash
+> ssh <host> "cd ~/veille && docker compose down -v"
+> ```
+>
+> Then deploy as usual. This is a one-time step for this schema change, not a
+> standing requirement — routine deploys after this point don't need it. When
+> and how to actually roll this out to the live VM is a decision for the
+> project owner, not something automated here.
+
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
 ### Provider comparison
@@ -186,12 +218,36 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 ## Roadmap notes
 
-**Current initiative — generalizable platform (⏳ not started, specs written):**
+**Current initiative — generalizable platform (tabular adapter ✅ done, object detection ⏳ not started):**
 
-- **Tabular classification adapter** — generalize `PredictRequest`/DB
-  schema/drift detector/Grafana panels away from Iris-only hardcoding to any
-  scikit-learn-style classifier over a configurable feature set. Design:
+- ~~**Tabular classification adapter**~~ ✅ — generalized `PredictRequest`/DB
+  schema/drift detector/Grafana panels away from Iris-only hardcoding.
+  `models/<name>/config.yaml` (`task_type`, `feature_names`, `class_names`)
+  is now the source of truth; `ACTIVE_MODEL` env var selects the package.
+  `predictions`/`reference_samples` use a `features JSONB` column instead of
+  named float columns. Design:
   `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`.
+  A final whole-branch review (after all 12 implementation tasks individually
+  passed review) caught 8 cross-cutting issues no single task's diff could
+  see — most notably that merging this without a `docker compose down -v` on
+  any already-deployed host would silently break it (persistent Postgres
+  volume keeps the old schema; CI auto-deploys on push without resetting
+  volumes — see the callout in "Deployment notes" below), and that
+  `ACTIVE_MODEL` wasn't actually wired into `docker-compose.yml` despite
+  being the whole point of the adapter. All 8 were fixed in one follow-up
+  pass and re-reviewed clean.
+- **Drift detector fail-fast gap** — `app/main.py`'s `lifespan` now validates
+  the model config/pickle at startup (`model.warm_up()`), but
+  `drift/detector.py`'s `main()` still doesn't — it only calls `init_pool()`
+  before starting the scheduler. A bad `ACTIVE_MODEL` or missing/corrupt
+  config currently lets the drift container start and pass its healthcheck,
+  then fail _silently_ forever: APScheduler's default executor catches
+  exceptions inside scheduled jobs and just logs them rather than crashing
+  the process, so there's no visible signal at all, not even a restart loop.
+  Caught in the final whole-branch review for the tabular adapter plan;
+  correctly left unfixed there since it was out of that finding's scope
+  (API-only), but worth its own small fix — mirror `warm_up()`'s pattern in
+  `drift/detector.py`'s `main()` before `scheduler.start()`.
 - **Object detection adapter** — second adapter (YOLOv8n via `ultralytics`),
   proving the platform generalizes beyond tabular data. New
   `detection_requests`/`detections` tables, output-level drift stats (no

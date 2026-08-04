@@ -96,7 +96,11 @@ veille/
 ├── grafana/
 │   └── provisioning/        # Datasource + dashboard JSON (provisioned as code)
 ├── model/
-│   └── train.py             # Trains and serializes RandomForestClassifier
+│   └── train.py             # Trains the example Iris RandomForestClassifier
+├── models/
+│   └── iris/                # Model package (see "Adding a new model")
+│       ├── config.yaml      # task_type, feature_names, class_names
+│       └── model.pkl        # joblib-dumped classifier (gitignored)
 ├── scripts/
 │   └── simulate_traffic.py  # Load generator (--phase normal | shifted)
 ├── sql/
@@ -115,6 +119,7 @@ All variables are read from `.env` (gitignored). Copy `.env.example` to get star
 
 | Variable                      | Service                       | Default  | Description                                                         |
 | ----------------------------- | ----------------------------- | -------- | ------------------------------------------------------------------- |
+| `ACTIVE_MODEL`                | app, drift                    | `iris`   | Which `models/<name>/` package to load                              |
 | `POSTGRES_DB`                 | postgres, grafana, app, drift | `veille` | Postgres database name; also used to build `POSTGRES_DSN`           |
 | `POSTGRES_USER`               | postgres, grafana, app, drift | `veille` | Postgres role; also used to build `POSTGRES_DSN`                    |
 | `POSTGRES_PASSWORD`           | postgres, grafana, app, drift | `veille` | Postgres password; also used to build `POSTGRES_DSN`                |
@@ -124,6 +129,22 @@ All variables are read from `.env` (gitignored). Copy `.env.example` to get star
 | `DRIFT_CHI_PVALUE`            | drift                         | `0.05`   | Chi-squared p-value below which a prediction drift alert is written |
 | `ALERT_COOLDOWN_SECONDS`      | drift                         | `1800`   | Minimum time between repeat alert writes for the same breach        |
 | `DRIFT_SCORES_RETENTION_DAYS` | drift                         | `30`     | How long `drift_scores` rows are kept before being pruned           |
+
+## Adding a new model
+
+Any scikit-learn-compatible classifier can be swapped in without touching the serving/logging/drift/dashboard layers:
+
+1. Create `models/<name>/config.yaml`:
+   ```yaml
+   task_type: tabular_classification
+   feature_names: [feature_a, feature_b, ...] # exact order the model expects
+   class_names: [class_a, class_b, ...] # indexed by the model's predicted class integer
+   ```
+2. Produce `models/<name>/model.pkl` — a `joblib.dump()`-serialized classifier trained on features in that exact order (see `model/train.py` for a working example).
+3. Set `ACTIVE_MODEL=<name>` in `.env`.
+4. Restart the stack (`docker compose up --build`).
+
+Note: the reference distribution auto-seed (used by drift detection) only has a built-in dataset for the `iris` model; a new model starts with an empty `reference_samples` table until you seed it yourself.
 
 ## Local Development
 
@@ -139,11 +160,11 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 **In progress — generalizing beyond the Iris model:**
 
-- [ ] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
 - [ ] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
 
 **Done:**
 
+- [x] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
 - [x] Pin the Grafana image tag
 - [x] Chi-squared score panel in Grafana
 - [x] Confidence score panel in Grafana

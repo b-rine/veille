@@ -6,6 +6,7 @@ import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
 from scipy.stats import chisquare, ks_2samp
 
+from app.config import get_config
 from app.db import (
     fetch_recent_predictions,
     fetch_reference_samples,
@@ -22,8 +23,6 @@ DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
 DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
 ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
 DRIFT_SCORES_RETENTION_DAYS = int(os.getenv("DRIFT_SCORES_RETENTION_DAYS", 30))
-
-FEATURES = ["sepal_length", "sepal_width", "petal_length", "petal_width"]
 
 # Tracks the current alert "episode" per (alert_type, feature_name): when it
 # last fired and which alerts row represents it. A persistent drift
@@ -54,15 +53,18 @@ def check_drift():
         return
 
     reference = fetch_reference_samples()
+    config = get_config()
+    features = config.feature_names
+    num_classes = len(config.class_names)
 
     scores = {}
     alerts_fired = []
 
     # --- prediction distribution drift (chi-squared) ---
-    counts = np.zeros(3)
+    counts = np.zeros(num_classes)
     for row in recent:
         counts[row["prediction"]] += 1
-    expected = np.full(3, len(recent) / 3)
+    expected = np.full(num_classes, len(recent) / num_classes)
     chi_stat, p_value = chisquare(counts, f_exp=expected)
     scores["prediction_chi_pvalue"] = round(float(p_value), 6)
     scores["prediction_chi_stat"] = round(float(chi_stat), 6)
@@ -71,9 +73,9 @@ def check_drift():
         alerts_fired.append("prediction_drift")
 
     # --- feature drift (KS test per feature) ---
-    ref_arrays = {f: np.array([r[f] for r in reference]) for f in FEATURES}
-    rec_arrays = {f: np.array([r[f] for r in recent]) for f in FEATURES}
-    for feat in FEATURES:
+    ref_arrays = {f: np.array([r[f] for r in reference]) for f in features}
+    rec_arrays = {f: np.array([r[f] for r in recent]) for f in features}
+    for feat in features:
         ks_stat, _ = ks_2samp(rec_arrays[feat], ref_arrays[feat])
         scores[f"ks_{feat}"] = round(float(ks_stat), 6)
         if ks_stat > DRIFT_KS_THRESHOLD:
