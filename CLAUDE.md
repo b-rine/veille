@@ -26,10 +26,8 @@ adapter (request schema, DB tables, drift logic, dashboard) while sharing
 the same underlying infrastructure (Postgres, the `alerts`/`drift_scores`
 tables, Docker Compose, the drift-job scheduling pattern). Full design in
 `docs/superpowers/specs/2026-08-02-generalizable-platform-and-tabular-adapter-design.md`
-(tabular adapter — **implemented**, see Roadmap notes below) and
-`docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
-(object detection adapter — **not yet implemented**, spec only as of this
-writing).
+and `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
+(both adapters — **implemented**, see Roadmap notes below).
 
 ## How we're working
 
@@ -218,7 +216,7 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
 
 ## Roadmap notes
 
-**Current initiative — generalizable platform (tabular adapter ✅ done, object detection ⏳ not started):**
+**Current initiative — generalizable platform (tabular adapter ✅ done, object detection ✅ done):**
 
 - ~~**Tabular classification adapter**~~ ✅ — generalized `PredictRequest`/DB
   schema/drift detector/Grafana panels away from Iris-only hardcoding.
@@ -250,12 +248,26 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   `init_pool()`/`scheduler.start()` — doesn't need `model.warm_up()`'s
   model.pkl load since the drift job never calls `predict()`, only reads
   `feature_names`/`class_names` off the config.
-- **Object detection adapter** — second adapter (YOLOv8n via `ultralytics`),
-  proving the platform generalizes beyond tabular data. New
-  `detection_requests`/`detections` tables, output-level drift stats (no
-  embeddings), separate Docker Compose profile so the tabular path doesn't
-  pay torch's dependency cost. Design:
-  `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`.
+- ~~**Object detection adapter**~~ ✅ — `app/vision_main.py`/`app/vision_db.py`/
+  `drift/vision_detector.py`, a separate `Dockerfile.vision`, and Docker
+  Compose `tabular`/`vision` profiles (mutually exclusive, `COMPOSE_PROFILES`
+  in `.env.example` defaults to `tabular`). Real YOLOv8n via `ultralytics`,
+  using the two sample images bundled with that package as the reference
+  set (`from ultralytics import ASSETS`) rather than sourcing new files.
+  Drift is output-level only (detection count, confidence, class mix via
+  the same scipy primitives the tabular adapter uses) — no embeddings.
+  Design: `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`.
+  Two real bugs in `Dockerfile.vision` only surfaced once the container
+  actually ran `ultralytics` code (no earlier task's tests exercised that
+  path): `python:3.11-slim` is missing the `libGL`/`libxcb` shared libraries
+  `opencv-python` (a transitive `ultralytics` dependency) needs, and `/app`
+  was owned by `root` while the container runs as non-root `appuser`, but
+  `YOLO(config.model_file)` downloads `yolov8n.pt` into the current working
+  directory (`/app`) on first load. Both fixed (`apt-get install libgl1
+libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
+  to `.gitignore` — running the real-inference test or traffic simulator
+  locally downloads `yolov8n.pt` to the repo root, which wasn't previously
+  ignored.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are

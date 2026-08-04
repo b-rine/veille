@@ -82,6 +82,18 @@ For a live demo, `--continuous` sends traffic indefinitely at a configurable rat
 python scripts/simulate_traffic.py --phase normal --continuous --rate 5
 ```
 
+### Object detection
+
+The object detection adapter runs as a separate Compose profile:
+
+```bash
+docker compose --profile vision up --build
+```
+
+```bash
+curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
+```
+
 ## Project Structure
 
 ```text
@@ -158,12 +170,9 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 ## Roadmap
 
-**In progress — generalizing beyond the Iris model:**
-
-- [ ] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
-
 **Done:**
 
+- [x] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
 - [x] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
 - [x] Pin the Grafana image tag
 - [x] Chi-squared score panel in Grafana
