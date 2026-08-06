@@ -322,13 +322,13 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   (masking behavior only real Postgres triggers):
   - `tests/test_vision_api.py` failed to even collect in CI
     (`RuntimeError: Form data requires "python-multipart" to be
-installed`) — CI's `test` job deliberately installs `requirements.txt`
-    - `requirements-dev.txt` only, and `python-multipart` was only ever
-      declared in `requirements-vision.txt`. Fixed by adding it to
-      `requirements-dev.txt` with a comment explaining why (FastAPI checks
-      for it eagerly when building routes with `UploadFile`/`File(...)`, so
-      just importing `app.vision_main` needs it, independent of whether a
-      test exercises real multipart parsing).
+installed`) — CI's `test` job deliberately installs only
+    `requirements.txt` and `requirements-dev.txt`, and `python-multipart`
+    was only ever declared in `requirements-vision.txt`. Fixed by adding
+    it to `requirements-dev.txt` with a comment explaining why (FastAPI
+    checks for it eagerly when building routes with `UploadFile`/
+    `File(...)`, so just importing `app.vision_main` needs it, independent
+    of whether a test exercises real multipart parsing).
   - Once that was collectible, `app/vision_main.py`'s `lifespan` (which
     calls `seed_reference_detections_if_empty()` unconditionally) hit real
     Postgres in CI, found `reference_detections` empty, and imported
@@ -346,12 +346,12 @@ installed`) — CI's `test` job deliberately installs `requirements.txt`
     failed with "An image does not exist locally with the tag". Flagged as
     an out-of-scope observation during one of the branch's own task
     re-reviews but not acted on until it broke a real push. Fixed the same
-    way as the `deploy` job's earlier Critical fix: `docker compose
---profile tabular build`.
-    All three verified by replicating CI's exact environment locally (a
-    clean venv with only `requirements.txt`+`requirements-dev.txt`, real
-    Postgres, `POSTGRES_DSN` set, no `ultralytics` installed) before pushing
-    each fix.
+    way as the `deploy` job's earlier Critical fix — pass `--profile
+tabular` explicitly.
+  - All three verified by replicating CI's exact environment locally (a
+    clean venv with only `requirements.txt` and `requirements-dev.txt`,
+    real Postgres, `POSTGRES_DSN` set, no `ultralytics` installed) before
+    pushing each fix.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
