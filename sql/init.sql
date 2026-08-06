@@ -54,6 +54,8 @@ CREATE TABLE IF NOT EXISTS detections (
     bbox_y2     FLOAT NOT NULL
 );
 
+CREATE INDEX IF NOT EXISTS idx_detections_request_id ON detections(request_id);
+
 -- Reference distribution for the vision adapter's drift checks: computed
 -- once (at seed time) by running the detector over the two sample images
 -- bundled with the ultralytics package, mirroring how the tabular
