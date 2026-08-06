@@ -190,6 +190,15 @@ not exist`) until the new DDL is applied manually once, e.g.
 
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
+> **CI's `deploy` job currently fails on every push — pre-existing, not
+> caused by any change in this log.** It SSHes into an Oracle Cloud VM
+> using `ORACLE_HOST`/`ORACLE_SSH_USER`/`ORACLE_SSH_KEY` repo secrets that
+> were never configured (`error: missing server host`), so it fails before
+> ever reaching a real host. `Lint`/`Test`/`Build`/`Push Image` are
+> unaffected and pass independently. Until those secrets are set against a
+> real VM, "auto-deploys on push to `main`" (described above) is
+> aspirational, not actual — see "Next steps" below.
+
 ### Provider comparison
 
 | Provider           | Free tier                       | Notes                                                                   |
@@ -305,6 +314,44 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   rate limiting, unlike tabular's `@limiter.limit(...)` in `app/main.py` —
   each vision request is real ML inference and more expensive per-request
   than tabular's RandomForest, so this asymmetry is worth closing eventually.
+- ~~**Post-merge CI regressions from the object detection adapter**~~ ✅ —
+  merging to `main` and pushing surfaced 3 real CI failures invisible to
+  local testing throughout implementation and review, because every dev
+  venv used that session already had `requirements-vision.txt`'s deps
+  installed from earlier work, and `POSTGRES_DSN` was never set locally
+  (masking behavior only real Postgres triggers):
+  - `tests/test_vision_api.py` failed to even collect in CI
+    (`RuntimeError: Form data requires "python-multipart" to be
+installed`) — CI's `test` job deliberately installs `requirements.txt`
+    - `requirements-dev.txt` only, and `python-multipart` was only ever
+      declared in `requirements-vision.txt`. Fixed by adding it to
+      `requirements-dev.txt` with a comment explaining why (FastAPI checks
+      for it eagerly when building routes with `UploadFile`/`File(...)`, so
+      just importing `app.vision_main` needs it, independent of whether a
+      test exercises real multipart parsing).
+  - Once that was collectible, `app/vision_main.py`'s `lifespan` (which
+    calls `seed_reference_detections_if_empty()` unconditionally) hit real
+    Postgres in CI, found `reference_detections` empty, and imported
+    `ultralytics` to seed it — `ModuleNotFoundError`, since CI's `test`
+    job intentionally doesn't install `requirements-vision.txt`. Fixed by
+    mocking `vision_db.seed_reference_detections_if_empty` in
+    `tests/test_vision_api.py`'s `client` fixture (these are API-layer
+    unit tests with `detect()` already mocked per-test; real seeding is
+    Task 4's concern, covered separately in
+    `tests/test_vision_db_integration.py`).
+  - CI's `push-image` job ran a bare `docker compose build` with no
+    `--profile` flag — since `app`/`drift` became opt-in via
+    `profiles: [tabular]` as part of this same initiative, that command
+    now built nothing, so `docker push ghcr.io/b-rine/veille:latest`
+    failed with "An image does not exist locally with the tag". Flagged as
+    an out-of-scope observation during one of the branch's own task
+    re-reviews but not acted on until it broke a real push. Fixed the same
+    way as the `deploy` job's earlier Critical fix: `docker compose
+--profile tabular build`.
+    All three verified by replicating CI's exact environment locally (a
+    clean venv with only `requirements.txt`+`requirements-dev.txt`, real
+    Postgres, `POSTGRES_DSN` set, no `ultralytics` installed) before pushing
+    each fix.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
@@ -465,6 +512,71 @@ requirements.txt` into the venv before running `model/train.py`, so the
   Non-breaking; will resolve when trunk-io updates their deps.
 - **Remote:** pushed to `git@github.com:b-rine/veille.git`. As of the last
   update, `main` is up to date with `origin/main` — no local-only commits.
+
+## Next steps — ideas to enhance or extend this project
+
+Not committed to, not scheduled — genuine opportunities surfaced during
+implementation and review that weren't in scope to fix immediately.
+Treat this as a starting menu for whoever picks this project up next, not
+a backlog.
+
+**Infrastructure / deploy:**
+
+- **Configure the Oracle VM deploy secrets** (`ORACLE_HOST`/
+  `ORACLE_SSH_USER`/`ORACLE_SSH_KEY`) so CI's `deploy` job actually runs
+  against a real host instead of failing immediately — see the callout in
+  "Deployment notes" above.
+- **Make new-table DDL idempotent on every deploy, not just at Postgres's
+  once-only init.** `sql/init.sql` only auto-applies against an empty data
+  directory; any future schema addition will hit the same "works locally,
+  silently missing on an already-deployed host" gap the object detection
+  adapter's `detection_requests`/`detections`/`reference_detections`
+  tables did. Running `psql -f sql/init.sql` (already fully idempotent —
+  every statement is `CREATE TABLE IF NOT EXISTS`) as a step in every
+  deploy, not relying solely on the init-container mechanism, would close
+  this class of gap permanently.
+- `Dockerfile.vision`/`Dockerfile.vision-drift` aren't built in CI
+  (deliberate, to keep the default tabular CI path fast — torch install is
+  slow). If that trade-off stops being acceptable, a separate scheduled or
+  manually-triggered workflow would restore automated build-breakage
+  detection for the vision image without slowing down every push.
+
+**Object detection adapter hardening:**
+
+- No rate limiting on vision's `/predict`, unlike tabular's
+  `@limiter.limit(...)` in `app/main.py` — more important here than it
+  sounds, since each vision request is real ML inference and materially
+  more expensive per-request than tabular's RandomForest.
+- `Dockerfile.vision`'s `chown -R appuser:appuser /app` grants the
+  non-root runtime user write access to the whole committed source tree,
+  not just the working directory `ultralytics.YOLO()` needs to write
+  `yolov8n.pt` into. Low risk today (single-tenant container, no
+  untrusted-code-execution path), but worth tightening to a dedicated
+  writable subdir if this pattern gets reused for a future adapter.
+- No index on `detections.request_id` (the FK column
+  `fetch_recent_detection_stats` joins on) — fine at portfolio-demo scale,
+  would matter at real traffic volume.
+- No startup validation that `ACTIVE_MODEL`'s `task_type` actually matches
+  the running adapter (e.g. a tabular model under `app-vision`, or vice
+  versa) — currently fails with an unfriendly low-level error instead of a
+  clear diagnostic at container start.
+- Both Grafana dashboards are always provisioned regardless of which
+  Compose profile is active, so running `tabular` alone still shows an
+  always-empty "Veille — Vision Observability" dashboard in the UI.
+  Cosmetic, but a profile-aware provisioning setup would be cleaner.
+
+**Platform generalization:**
+
+- A third task-type adapter (e.g. text classification, or regression)
+  would be the strongest remaining proof that the task-type adapter
+  architecture actually generalizes, rather than happening to work for
+  exactly the two cases built so far.
+- Embeddings-based drift for the vision adapter (deliberately deferred at
+  design time as a materially bigger lift — a separate feature-extractor
+  model, similarity computation, a vector store) would catch distribution
+  shift the current output-level stats (detection count, confidence, class
+  mix) can't see — e.g. visually different objects the model still
+  classifies with the same label/confidence/count profile.
 
 ## Conventions worth preserving
 

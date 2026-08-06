@@ -4,7 +4,7 @@ An ML observability platform demonstrating prediction serving, structured loggin
 
 > _Veille_ (French: "watch" / "monitoring") — is my model still behaving the way it should in production?
 
-Currently built around one example model (Iris RandomForestClassifier). Under active development to generalize into a platform that supports swapping in other models — starting with any tabular classifier, then object detection — without changing the surrounding observability layer. See the Roadmap below.
+Generalized via a **task-type adapter** architecture: any scikit-learn-style tabular classifier (starting with an example Iris `RandomForestClassifier`), and real-time object detection (YOLOv8n via `ultralytics`), each with its own request schema, DB tables, drift logic, and Grafana dashboard while sharing the same underlying Postgres/Grafana/drift-job infrastructure. Only one adapter runs at a time, selected via a Docker Compose profile. See the Roadmap below for what's next.
 
 ## Architecture
 
@@ -21,6 +21,8 @@ incoming request → FastAPI → model inference → log to Postgres
 | Drift detection | APScheduler + scipy           | Runs KS test and chi-squared against the reference distribution          |
 | Dashboard       | Grafana (provisioned as code) | Visualizes throughput, latency, class distribution, and drift scores     |
 | Simulator       | Python (stdlib only)          | Sends in-distribution then deliberately shifted traffic to trigger drift |
+
+Two adapters implement this pipeline today: **tabular classification** (any scikit-learn-style model) and **object detection** (YOLOv8n). They're mutually exclusive at deploy time — pick one via a Compose profile — but share the same Postgres tables (`alerts`/`drift_scores`), drift-job scheduling pattern, and Docker Compose setup. See [Object detection](#object-detection) below and `models/<name>/config.yaml` for how a model declares which adapter it uses.
 
 ## Prerequisites
 
@@ -99,48 +101,61 @@ curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 ```text
 veille/
 ├── app/
-│   ├── main.py              # FastAPI app — /predict, /health, /metrics
-│   ├── model.py             # Model singleton
-│   ├── db.py                # Connection pool + query helpers
-│   └── schemas.py           # Pydantic request/response models
+│   ├── main.py              # Tabular FastAPI app — /predict, /health, /metrics
+│   ├── model.py             # Tabular model singleton
+│   ├── config.py            # Shared model config loader (models/<name>/config.yaml)
+│   ├── db.py                # Shared connection pool + tabular query helpers
+│   ├── schemas.py           # Tabular Pydantic request/response models
+│   ├── vision_main.py       # Vision FastAPI app — /predict (multipart), /health, /metrics
+│   ├── vision_model.py      # YOLOv8n inference wrapper (lazy ultralytics import)
+│   └── vision_db.py         # Vision query helpers + reference-set seeding
 ├── drift/
-│   └── detector.py          # APScheduler — KS + chi-squared drift checks
+│   ├── detector.py          # Tabular drift — KS + chi-squared checks
+│   └── vision_detector.py   # Vision drift — detection count/confidence/class-mix
 ├── grafana/
-│   └── provisioning/        # Datasource + dashboard JSON (provisioned as code)
+│   └── provisioning/        # Datasource + both dashboards' JSON (provisioned as code)
 ├── model/
 │   └── train.py             # Trains the example Iris RandomForestClassifier
 ├── models/
-│   └── iris/                # Model package (see "Adding a new model")
-│       ├── config.yaml      # task_type, feature_names, class_names
-│       └── model.pkl        # joblib-dumped classifier (gitignored)
+│   ├── iris/                # Tabular model package (see "Adding a new model")
+│   │   ├── config.yaml      # task_type, feature_names, class_names
+│   │   └── model.pkl        # joblib-dumped classifier (gitignored)
+│   └── yolov8n/
+│       └── config.yaml      # task_type: object_detection, model_file
 ├── scripts/
-│   └── simulate_traffic.py  # Load generator (--phase normal | shifted)
+│   ├── simulate_traffic.py         # Tabular load generator (--phase normal | shifted)
+│   └── simulate_vision_traffic.py  # Vision load generator (--phase normal | shifted)
 ├── sql/
-│   └── init.sql             # Schema: predictions, reference_samples, alerts
+│   └── init.sql              # Schema: predictions/detection_requests/alerts/drift_scores/...
 ├── .env.example
-├── docker-compose.yml
-├── Dockerfile               # app image
-├── Dockerfile.drift         # drift image (leaner — no FastAPI/scikit-learn)
+├── docker-compose.yml         # tabular/vision Compose profiles
+├── Dockerfile                 # tabular app image
+├── Dockerfile.drift           # tabular drift image (leaner — no FastAPI/scikit-learn)
+├── Dockerfile.vision           # vision app image (torch/ultralytics)
+├── Dockerfile.vision-drift     # vision drift image (leaner — no torch/ultralytics)
 ├── requirements.txt
-└── requirements-drift.txt
+├── requirements-drift.txt
+├── requirements-vision.txt
+└── requirements-vision-drift.txt
 ```
 
 ## Configuration
 
 All variables are read from `.env` (gitignored). Copy `.env.example` to get started — the defaults work out of the box for local development.
 
-| Variable                      | Service                       | Default  | Description                                                         |
-| ----------------------------- | ----------------------------- | -------- | ------------------------------------------------------------------- |
-| `ACTIVE_MODEL`                | app, drift                    | `iris`   | Which `models/<name>/` package to load                              |
-| `POSTGRES_DB`                 | postgres, grafana, app, drift | `veille` | Postgres database name; also used to build `POSTGRES_DSN`           |
-| `POSTGRES_USER`               | postgres, grafana, app, drift | `veille` | Postgres role; also used to build `POSTGRES_DSN`                    |
-| `POSTGRES_PASSWORD`           | postgres, grafana, app, drift | `veille` | Postgres password; also used to build `POSTGRES_DSN`                |
-| `DRIFT_WINDOW`                | drift                         | `100`    | Number of recent predictions compared against the reference         |
-| `DRIFT_INTERVAL_SECONDS`      | drift                         | `300`    | Drift job run interval (seconds)                                    |
-| `DRIFT_KS_THRESHOLD`          | drift                         | `0.3`    | KS statistic above which a feature drift alert is written           |
-| `DRIFT_CHI_PVALUE`            | drift                         | `0.05`   | Chi-squared p-value below which a prediction drift alert is written |
-| `ALERT_COOLDOWN_SECONDS`      | drift                         | `1800`   | Minimum time between repeat alert writes for the same breach        |
-| `DRIFT_SCORES_RETENTION_DAYS` | drift                         | `30`     | How long `drift_scores` rows are kept before being pruned           |
+| Variable                      | Service                       | Default            | Description                                                                |
+| ----------------------------- | ----------------------------- | ------------------ | -------------------------------------------------------------------------- |
+| `COMPOSE_PROFILES`            | docker compose (client-side)  | `tabular`          | Which adapter to run: `tabular` (default) or `vision`                      |
+| `ACTIVE_MODEL`                | app(-vision), drift(-vision)  | `iris` / `yolov8n` | Which `models/<name>/` package to load (default depends on active profile) |
+| `POSTGRES_DB`                 | postgres, grafana, app, drift | `veille`           | Postgres database name; also used to build `POSTGRES_DSN`                  |
+| `POSTGRES_USER`               | postgres, grafana, app, drift | `veille`           | Postgres role; also used to build `POSTGRES_DSN`                           |
+| `POSTGRES_PASSWORD`           | postgres, grafana, app, drift | `veille`           | Postgres password; also used to build `POSTGRES_DSN`                       |
+| `DRIFT_WINDOW`                | drift                         | `100`              | Number of recent predictions compared against the reference                |
+| `DRIFT_INTERVAL_SECONDS`      | drift                         | `300`              | Drift job run interval (seconds)                                           |
+| `DRIFT_KS_THRESHOLD`          | drift                         | `0.3`              | KS statistic above which a feature drift alert is written                  |
+| `DRIFT_CHI_PVALUE`            | drift                         | `0.05`             | Chi-squared p-value below which a prediction drift alert is written        |
+| `ALERT_COOLDOWN_SECONDS`      | drift                         | `1800`             | Minimum time between repeat alert writes for the same breach               |
+| `DRIFT_SCORES_RETENTION_DAYS` | drift                         | `30`               | How long `drift_scores` rows are kept before being pruned                  |
 
 ## Adding a new model
 
@@ -188,6 +203,16 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Separate drift Dockerfile
 - [x] Deploy automation script (`deploy.sh`)
 - [x] Prometheus `/metrics` endpoint (instrumentation only — no Prometheus server)
+
+**Next steps:**
+
+- [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
+- [ ] Rate limiting on the object detection `/predict` endpoint, matching the tabular adapter's `slowapi` limiter
+- [ ] A third task-type adapter (e.g. text classification or regression), as the next proof the adapter architecture generalizes
+- [ ] Embeddings-based drift detection for the object detection adapter, beyond today's output-level stats (detection count, confidence, class mix)
+- [ ] Startup validation that `ACTIVE_MODEL`'s `task_type` matches the running adapter, instead of failing with a low-level error on mismatch
+
+See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
 
 ## License
 
