@@ -7,3 +7,4 @@ prometheus-client==0.25.0
 python-multipart==0.0.32
 ultralytics==8.4.114
 PyYAML==6.0.2
+slowapi==0.1.9

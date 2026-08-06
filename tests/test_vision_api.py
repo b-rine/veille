@@ -19,6 +19,14 @@ def client():
             yield c
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    from app.vision_main import limiter
+
+    limiter.reset()
+    yield
+
+
 def test_health(client):
     resp = client.get("/health")
     assert resp.status_code == 200
@@ -55,3 +63,16 @@ def test_metrics_exposes_detection_counters(client):
     assert resp.status_code == 200
     assert "detection_requests_total" in resp.text
     assert "detection_latency_seconds" in resp.text
+
+
+def test_predict_rate_limited_after_ten_requests_per_minute(client):
+    with patch("app.vision_main.detect", return_value=[]):
+        for _ in range(10):
+            resp = client.post(
+                "/predict", files={"file": ("test.jpg", b"fake", "image/jpeg")}
+            )
+            assert resp.status_code == 200
+        resp = client.post(
+            "/predict", files={"file": ("test.jpg", b"fake", "image/jpeg")}
+        )
+    assert resp.status_code == 429
