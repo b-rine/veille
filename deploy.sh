@@ -28,4 +28,7 @@ ssh "$REMOTE" "cd $REMOTE_PATH && [ -f .env ] || cp .env.example .env"
 echo "==> Starting stack"
 ssh "$REMOTE" "cd $REMOTE_PATH && docker compose up --build -d"
 
+echo "==> Applying schema (idempotent — safe to re-run)"
+ssh "$REMOTE" "cd $REMOTE_PATH && docker compose exec -T postgres psql -U veille -d veille < sql/init.sql"
+
 echo "==> Done."
