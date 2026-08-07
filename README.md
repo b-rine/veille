@@ -203,14 +203,17 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Separate drift Dockerfile
 - [x] Deploy automation script (`deploy.sh`)
 - [x] Prometheus `/metrics` endpoint (instrumentation only — no Prometheus server)
+- [x] Index on `detections.request_id`
+- [x] Idempotent schema re-apply on every deploy
+- [x] Rate limiting on the object detection `/predict` endpoint
+- [x] Startup validation that `ACTIVE_MODEL`'s `task_type` matches the running adapter
+- [x] Split Grafana into profile-gated services (no more empty dashboard for the inactive profile)
 
 **Next steps:**
 
 - [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
-- [ ] Rate limiting on the object detection `/predict` endpoint, matching the tabular adapter's `slowapi` limiter
 - [ ] A third task-type adapter (e.g. text classification or regression), as the next proof the adapter architecture generalizes
 - [ ] Embeddings-based drift detection for the object detection adapter, beyond today's output-level stats (detection count, confidence, class mix)
-- [ ] Startup validation that `ACTIVE_MODEL`'s `task_type` matches the running adapter, instead of failing with a low-level error on mismatch
 
 See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
 

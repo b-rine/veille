@@ -352,6 +352,23 @@ tabular` explicitly.
     clean venv with only `requirements.txt` and `requirements-dev.txt`,
     real Postgres, `POSTGRES_DSN` set, no `ultralytics` installed) before
     pushing each fix.
+- ~~**Hardening pass**~~ ✅ — six independent fixes deferred from the
+  object detection adapter's final review, done as one batched effort
+  per `docs/superpowers/specs/2026-08-06-hardening-pass-design.md`:
+  index on `detections.request_id`; idempotent `sql/init.sql` re-apply on
+  every deploy (`deploy.sh` and CI's `deploy` job); rate limiting on
+  vision's `/predict` (`10/minute`, vs. tabular's `30/minute` — reflects
+  the real per-request cost difference); `Dockerfile.vision`'s `chown`
+  narrowed from recursive to just `/app` itself (the only directory
+  `ultralytics.YOLO()` actually needs to write into); a new
+  `app.config.require_task_type()` helper, called from both
+  `app/model.py`'s `warm_up()` and `app/vision_main.py`'s lifespan, so a
+  misconfigured `ACTIVE_MODEL` (wrong task type for the running adapter)
+  fails fast with a clear message instead of a low-level error deep
+  inside model loading; and Grafana split into `grafana-tabular` and
+  `grafana-vision` profile-gated services (mirroring `app` and
+  `app-vision`), each mounting only its own dashboard folder, so the
+  inactive profile's dashboard no longer shows up empty.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
@@ -526,44 +543,11 @@ a backlog.
   `ORACLE_SSH_USER`/`ORACLE_SSH_KEY`) so CI's `deploy` job actually runs
   against a real host instead of failing immediately — see the callout in
   "Deployment notes" above.
-- **Make new-table DDL idempotent on every deploy, not just at Postgres's
-  once-only init.** `sql/init.sql` only auto-applies against an empty data
-  directory; any future schema addition will hit the same "works locally,
-  silently missing on an already-deployed host" gap the object detection
-  adapter's `detection_requests`/`detections`/`reference_detections`
-  tables did. Running `psql -f sql/init.sql` (already fully idempotent —
-  every statement is `CREATE TABLE IF NOT EXISTS`) as a step in every
-  deploy, not relying solely on the init-container mechanism, would close
-  this class of gap permanently.
 - `Dockerfile.vision`/`Dockerfile.vision-drift` aren't built in CI
   (deliberate, to keep the default tabular CI path fast — torch install is
   slow). If that trade-off stops being acceptable, a separate scheduled or
   manually-triggered workflow would restore automated build-breakage
   detection for the vision image without slowing down every push.
-
-**Object detection adapter hardening:**
-
-- No rate limiting on vision's `/predict`, unlike tabular's
-  `@limiter.limit(...)` in `app/main.py` — more important here than it
-  sounds, since each vision request is real ML inference and materially
-  more expensive per-request than tabular's RandomForest.
-- `Dockerfile.vision`'s `chown -R appuser:appuser /app` grants the
-  non-root runtime user write access to the whole committed source tree,
-  not just the working directory `ultralytics.YOLO()` needs to write
-  `yolov8n.pt` into. Low risk today (single-tenant container, no
-  untrusted-code-execution path), but worth tightening to a dedicated
-  writable subdir if this pattern gets reused for a future adapter.
-- No index on `detections.request_id` (the FK column
-  `fetch_recent_detection_stats` joins on) — fine at portfolio-demo scale,
-  would matter at real traffic volume.
-- No startup validation that `ACTIVE_MODEL`'s `task_type` actually matches
-  the running adapter (e.g. a tabular model under `app-vision`, or vice
-  versa) — currently fails with an unfriendly low-level error instead of a
-  clear diagnostic at container start.
-- Both Grafana dashboards are always provisioned regardless of which
-  Compose profile is active, so running `tabular` alone still shows an
-  always-empty "Veille — Vision Observability" dashboard in the UI.
-  Cosmetic, but a profile-aware provisioning setup would be cleaner.
 
 **Platform generalization:**
 
