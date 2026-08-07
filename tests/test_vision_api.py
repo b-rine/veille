@@ -14,7 +14,18 @@ def client():
     # Postgres and, finding reference_detections empty, imports ultralytics
     # to seed it. These are API-layer unit tests with detect() mocked
     # per-test -- they shouldn't need ultralytics installed or real seeding.
-    with patch("app.vision_main.vision_db.seed_reference_detections_if_empty"):
+    #
+    # require_task_type() is also patched out here: it reads the real
+    # ACTIVE_MODEL/config for whatever process runs the test suite, which is
+    # "iris" (tabular_classification) by default -- these API-layer tests
+    # shouldn't depend on the process-wide ACTIVE_MODEL actually being a
+    # vision model. The mismatch behavior itself is covered separately by
+    # test_lifespan_fails_fast_on_task_type_mismatch below, which builds its
+    # own TestClient rather than using this fixture.
+    with (
+        patch("app.vision_main.vision_db.seed_reference_detections_if_empty"),
+        patch("app.vision_main.require_task_type"),
+    ):
         with TestClient(app) as c:
             yield c
 
@@ -76,3 +87,12 @@ def test_predict_rate_limited_after_ten_requests_per_minute(client):
             "/predict", files={"file": ("test.jpg", b"fake", "image/jpeg")}
         )
     assert resp.status_code == 429
+
+
+def test_lifespan_fails_fast_on_task_type_mismatch():
+    with patch(
+        "app.vision_main.require_task_type", side_effect=RuntimeError("mismatch")
+    ):
+        with pytest.raises(RuntimeError, match="mismatch"):
+            with TestClient(app):
+                pass

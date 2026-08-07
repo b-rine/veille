@@ -59,3 +59,13 @@ def get_config() -> ModelConfig:
     if _config is None:
         _config = load_config()
     return _config
+
+
+def require_task_type(expected: str) -> ModelConfig:
+    config = get_config()
+    if config.task_type != expected:
+        raise RuntimeError(
+            f"ACTIVE_MODEL={ACTIVE_MODEL!r} has task_type={config.task_type!r}, "
+            f"but this app expects task_type={expected!r}"
+        )
+    return config

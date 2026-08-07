@@ -1,7 +1,7 @@
 import joblib
 import numpy as np
 
-from app.config import get_config, model_path
+from app.config import get_config, model_path, require_task_type
 from app.schemas import PredictResponse
 
 _clf = None
@@ -17,11 +17,12 @@ def _load():
 def warm_up():
     """Force the model config and pickle to load now, rather than lazily on
     the first /predict request. Called at app startup so a typo'd
-    ACTIVE_MODEL or a missing/corrupt model.pkl crashes the container at
-    startup (visible in logs/orchestrator status) instead of surfacing as a
-    500 on the first real request while /health reports green.
+    ACTIVE_MODEL, a task_type/adapter mismatch, or a missing/corrupt
+    model.pkl crashes the container at startup (visible in logs/
+    orchestrator status) instead of surfacing as a 500 on the first real
+    request while /health reports green.
     """
-    get_config()
+    require_task_type("tabular_classification")
     _load()
 
 

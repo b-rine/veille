@@ -11,6 +11,7 @@ from slowapi.util import get_remote_address
 
 import app.db as db
 import app.vision_db as vision_db
+from app.config import require_task_type
 from app.vision_model import detect
 
 DETECTION_REQUESTS = Counter(
@@ -24,6 +25,7 @@ limiter = Limiter(key_func=get_remote_address)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    require_task_type("object_detection")
     db.init_pool()
     vision_db.seed_reference_detections_if_empty()
     yield

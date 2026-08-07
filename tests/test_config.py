@@ -106,3 +106,38 @@ def test_get_config_caches_result(tmp_path, monkeypatch):
     second = config.get_config()
 
     assert first is second
+
+
+def test_require_task_type_passes_on_match(tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        "iris",
+        """
+        task_type: tabular_classification
+        feature_names: [sepal_length]
+        class_names: [setosa]
+        """,
+    )
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "iris")
+
+    result = config.require_task_type("tabular_classification")
+
+    assert result.task_type == "tabular_classification"
+
+
+def test_require_task_type_raises_on_mismatch(tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        "iris",
+        """
+        task_type: tabular_classification
+        feature_names: [sepal_length]
+        class_names: [setosa]
+        """,
+    )
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "iris")
+
+    with pytest.raises(RuntimeError, match="task_type"):
+        config.require_task_type("object_detection")

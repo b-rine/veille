@@ -1,3 +1,7 @@
+from unittest.mock import patch
+
+import pytest
+
 from app import model as model_service
 from app.config import get_config
 from app.schemas import PredictResponse
@@ -34,3 +38,12 @@ def test_known_setosa_sample():
     result = model_service.predict(SETOSA_SAMPLE)
     assert result.prediction == 0
     assert result.class_name == "setosa"
+
+
+def test_warm_up_fails_fast_on_task_type_mismatch():
+    with patch(
+        "app.model.require_task_type", side_effect=RuntimeError("mismatch")
+    ) as mock_require:
+        with pytest.raises(RuntimeError, match="mismatch"):
+            model_service.warm_up()
+        mock_require.assert_called_once_with("tabular_classification")
