@@ -29,6 +29,6 @@ echo "==> Starting stack"
 ssh "$REMOTE" "cd $REMOTE_PATH && docker compose up --build -d"
 
 echo "==> Applying schema (idempotent — safe to re-run)"
-ssh "$REMOTE" "cd $REMOTE_PATH && docker compose exec -T postgres psql -U veille -d veille < sql/init.sql"
+ssh "$REMOTE" "cd $REMOTE_PATH && docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < sql/init.sql"
 
 echo "==> Done."

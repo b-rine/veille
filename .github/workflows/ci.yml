@@ -139,4 +139,4 @@ jobs:
             git pull
             docker compose --profile tabular pull
             docker compose --profile tabular up -d --no-build
-            docker compose exec -T postgres psql -U veille -d veille < sql/init.sql
+            docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/init.sql
