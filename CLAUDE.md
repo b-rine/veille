@@ -184,9 +184,13 @@ is altered, so no volume wipe is needed for this one. But the same
 empty-data-directory-only mechanism applies: an already-deployed host with an
 existing `postgres_data` volume won't get these tables automatically, so the
 `vision` profile will hard-fail there (`relation "detection_requests" does
-not exist`) until the new DDL is applied manually once, e.g.
-`docker compose exec -T postgres psql -U veille -d veille < sql/init.sql`
-(safe to re-run — every statement is `CREATE TABLE IF NOT EXISTS`).
+not exist`) until the new DDL is applied, e.g.
+`docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/init.sql`
+(safe to re-run — every statement is `CREATE TABLE IF NOT EXISTS`). As of the
+hardening pass, `deploy.sh` and CI's `deploy` job both re-run this
+automatically on every deploy, so this is now a no-op in practice — the
+manual command above is only still needed for a host that hasn't redeployed
+since that change landed.
 
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
