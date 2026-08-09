@@ -58,3 +58,14 @@ def test_detect_returns_empty_list_for_no_detections():
         detections = vision_model.detect("fake.jpg")
 
     assert detections == []
+
+
+def test_embed_returns_fixed_length_vector():
+    fake_vector = [0.1] * 512
+    with patch.object(
+        vision_model, "_load_embedder", return_value=lambda path: fake_vector
+    ):
+        result = vision_model.embed("fake.jpg")
+
+    assert result == fake_vector
+    assert len(result) == 512
