@@ -65,6 +65,36 @@ def test_load_config_valid_object_detection(tmp_path, monkeypatch):
     assert result.class_names is None
 
 
+def test_load_config_valid_tabular_regression(tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        "diabetes",
+        """
+        task_type: tabular_regression
+        feature_names: [age, sex, bmi, bp, s1, s2, s3, s4, s5, s6]
+        """,
+    )
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "diabetes")
+
+    result = config.load_config()
+
+    assert result.task_type == "tabular_regression"
+    assert result.feature_names == [
+        "age",
+        "sex",
+        "bmi",
+        "bp",
+        "s1",
+        "s2",
+        "s3",
+        "s4",
+        "s5",
+        "s6",
+    ]
+    assert result.class_names is None
+
+
 def test_load_config_missing_file(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
     monkeypatch.setattr(config, "ACTIVE_MODEL", "does-not-exist")

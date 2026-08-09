@@ -6,7 +6,11 @@ import yaml
 ACTIVE_MODEL = os.getenv("ACTIVE_MODEL", "iris")
 MODELS_DIR = pathlib.Path(__file__).parent.parent / "models"
 
-SUPPORTED_TASK_TYPES = {"tabular_classification", "object_detection"}
+SUPPORTED_TASK_TYPES = {
+    "tabular_classification",
+    "object_detection",
+    "tabular_regression",
+}
 
 
 class ModelConfig:
