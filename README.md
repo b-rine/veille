@@ -96,6 +96,12 @@ docker compose --profile vision up --build
 curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 ```
 
+Each request also computes a whole-image embedding (a pretrained
+`torchvision` ResNet18, classification head removed), stored alongside
+the detection results. The drift job compares recent embeddings against a
+small reference set to catch visual distribution shift the output-level
+stats (detection count, confidence, class mix) can't see on their own.
+
 ### Regression
 
 The regression adapter runs as a separate Compose profile:
@@ -238,11 +244,11 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Rate limiting on the object detection `/predict` endpoint
 - [x] Startup validation that `ACTIVE_MODEL`'s `task_type` matches the running adapter
 - [x] Split Grafana into profile-gated services (no more empty dashboard for the inactive profile)
+- [x] Embeddings-based drift detection for the object detection adapter
 
 **Next steps:**
 
 - [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
-- [ ] Embeddings-based drift detection for the object detection adapter, beyond today's output-level stats (detection count, confidence, class mix)
 
 See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
 

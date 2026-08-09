@@ -395,6 +395,29 @@ tabular` explicitly.
   `regression`. Own Grafana dashboard
   (`grafana-regression`/`dashboards-regression/`), mirroring the
   `grafana-tabular`/`grafana-vision` split.
+- ~~**Embeddings-based drift for the vision adapter**~~ ✅ — the last
+  item on the "Platform generalization" list, per
+  `docs/superpowers/specs/2026-08-09-vision-embeddings-drift-design.md`.
+  A pretrained `torchvision` ResNet18 (classification head removed)
+  computes one whole-image embedding per `/predict` request in
+  `app-vision` — the one place in the pipeline that already has torch
+  loaded — needing no new dependency (`torchvision`/`pillow` are already
+  installed transitively via `ultralytics`). Embeddings are stored as
+  plain Postgres `FLOAT[]` arrays in two new, purely additive tables
+  (`detection_embeddings`, `reference_embeddings`) — deliberately not a
+  vector store or `pgvector`, since the reference/window sizes here are
+  far too small to need indexed similarity search. `drift-vision` stays
+  exactly as torch-free as it was before this: it reduces every embedding
+  to a scalar (cosine similarity to the reference centroid) and reuses
+  the same `ks_2samp` primitive already used by every other drift check
+  in this codebase, rather than implementing a genuine multivariate
+  two-sample test from scratch. New metric `ks_embedding_similarity`, new
+  alert type `embedding_drift`, new Grafana panel — all following the
+  existing naming/dashboard conventions exactly. One existing function's
+  return type changed as part of this work:
+  `vision_db.insert_detection_request()` now returns the new row's id
+  (previously discarded) so the embedding insert can satisfy its foreign
+  key.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
@@ -574,15 +597,6 @@ a backlog.
   slow). If that trade-off stops being acceptable, a separate scheduled or
   manually-triggered workflow would restore automated build-breakage
   detection for the vision image without slowing down every push.
-
-**Platform generalization:**
-
-- Embeddings-based drift for the vision adapter (deliberately deferred at
-  design time as a materially bigger lift — a separate feature-extractor
-  model, similarity computation, a vector store) would catch distribution
-  shift the current output-level stats (detection count, confidence, class
-  mix) can't see — e.g. visually different objects the model still
-  classifies with the same label/confidence/count profile.
 
 ## Conventions worth preserving
 
