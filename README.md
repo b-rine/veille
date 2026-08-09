@@ -101,6 +101,7 @@ curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 The regression adapter runs as a separate Compose profile:
 
 ```bash
+python model/train_regression.py  # trains models/diabetes/model.pkl (gitignored, not committed)
 docker compose --profile regression up --build
 ```
 

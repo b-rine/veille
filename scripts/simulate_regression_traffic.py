@@ -28,12 +28,15 @@ def build_features(phase: str, X: np.ndarray, rng: np.random.Generator) -> dict:
     row = X[rng.integers(len(X))].copy()
 
     if phase == "normal":
-        row += rng.normal(0, 0.01, size=row.shape)
+        noise = rng.normal(0, 0.01, size=row.shape)
+        sex_idx = FEATURE_NAMES.index("sex")
+        noise[sex_idx] = 0.0
+        row += noise
     else:
         bmi_idx = FEATURE_NAMES.index("bmi")
         bp_idx = FEATURE_NAMES.index("bp")
-        row[bmi_idx] *= 3
-        row[bp_idx] *= 3
+        row[bmi_idx] += 0.08
+        row[bp_idx] += 0.08
 
     return dict(zip(FEATURE_NAMES, map(float, row), strict=False))
 
