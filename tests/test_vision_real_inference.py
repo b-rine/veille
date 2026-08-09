@@ -36,3 +36,18 @@ def test_detect_runs_real_inference_on_bundled_image(tmp_path, monkeypatch):
         assert isinstance(d.class_name, str)
         assert 0.0 <= d.confidence <= 1.0
         assert len(d.bbox) == 4
+
+
+def test_embed_runs_real_inference_on_bundled_image():
+    from ultralytics import ASSETS
+
+    from app import vision_model
+
+    vision_model._embedder = None
+
+    bus_jpg = ASSETS / "bus.jpg"
+    embedding = vision_model.embed(str(bus_jpg))
+
+    assert isinstance(embedding, list)
+    assert len(embedding) == 512
+    assert all(isinstance(x, float) for x in embedding)
