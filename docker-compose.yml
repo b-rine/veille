@@ -89,15 +89,7 @@ services:
     environment:
       ACTIVE_MODEL: ${ACTIVE_MODEL:-diabetes}
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
-    command:
-      [
-        "uvicorn",
-        "app.regression_main:app",
-        "--host",
-        "0.0.0.0",
-        "--port",
-        "8000",
-      ]
+    command: [uvicorn, app.regression_main:app, --host, 0.0.0.0, --port, "8000"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -116,7 +108,7 @@ services:
       DRIFT_WINDOW: 100
       ALERT_COOLDOWN_SECONDS: 1800
       DRIFT_SCORES_RETENTION_DAYS: 30
-    command: ["python", "-m", "drift.regression_detector"]
+    command: [python, -m, drift.regression_detector]
     depends_on:
       postgres:
         condition: service_healthy
