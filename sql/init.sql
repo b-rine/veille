@@ -66,3 +66,20 @@ CREATE TABLE IF NOT EXISTS reference_detections (
     class_name  TEXT NOT NULL,
     confidence  FLOAT NOT NULL
 );
+
+-- Tabular regression: mirrors predictions/reference_samples' shape, but
+-- with a continuous FLOAT target instead of an INTEGER class label.
+CREATE TABLE IF NOT EXISTS regression_predictions (
+    id          SERIAL PRIMARY KEY,
+    ts          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    features    JSONB NOT NULL,
+    prediction  FLOAT NOT NULL,
+    uncertainty FLOAT NOT NULL,
+    latency_ms  FLOAT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS regression_reference_samples (
+    id       SERIAL PRIMARY KEY,
+    features JSONB NOT NULL,
+    target   FLOAT NOT NULL
+);
