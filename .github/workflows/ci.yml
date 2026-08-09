@@ -56,6 +56,9 @@ jobs:
       - name: Train model
         run: python model/train.py
 
+      - name: Train regression model
+        run: python model/train_regression.py
+
       - name: Run tests
         run: pytest tests/ -v --tb=short
 
