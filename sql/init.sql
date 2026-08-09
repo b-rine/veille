@@ -83,3 +83,19 @@ CREATE TABLE IF NOT EXISTS regression_reference_samples (
     features JSONB NOT NULL,
     target   FLOAT NOT NULL
 );
+
+-- Embeddings for vision drift detection: one whole-image embedding per
+-- request (computed in app-vision, where torch is already loaded for
+-- YOLO), plus a reference set computed once from the same bundled images
+-- reference_detections already seeds from. drift-vision reads these
+-- without ever needing torch itself.
+CREATE TABLE IF NOT EXISTS detection_embeddings (
+    request_id INTEGER PRIMARY KEY REFERENCES detection_requests(id) ON DELETE CASCADE,
+    embedding   FLOAT[] NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS reference_embeddings (
+    id          SERIAL PRIMARY KEY,
+    image_name  TEXT NOT NULL,
+    embedding   FLOAT[] NOT NULL
+);
