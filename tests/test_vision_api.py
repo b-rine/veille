@@ -9,21 +9,9 @@ from app.vision_model import Detection
 
 @pytest.fixture
 def client():
-    # seed_reference_detections_if_empty() runs unconditionally in the app's
-    # lifespan; when POSTGRES_DSN is set (e.g. in CI) it queries real
-    # Postgres and, finding reference_detections empty, imports ultralytics
-    # to seed it. These are API-layer unit tests with detect() mocked
-    # per-test -- they shouldn't need ultralytics installed or real seeding.
-    #
-    # require_task_type() is also patched out here: it reads the real
-    # ACTIVE_MODEL/config for whatever process runs the test suite, which is
-    # "iris" (tabular_classification) by default -- these API-layer tests
-    # shouldn't depend on the process-wide ACTIVE_MODEL actually being a
-    # vision model. The mismatch behavior itself is covered separately by
-    # test_lifespan_fails_fast_on_task_type_mismatch below, which builds its
-    # own TestClient rather than using this fixture.
     with (
         patch("app.vision_main.vision_db.seed_reference_detections_if_empty"),
+        patch("app.vision_main.vision_db.seed_reference_embeddings_if_empty"),
         patch("app.vision_main.require_task_type"),
     ):
         with TestClient(app) as c:
@@ -46,7 +34,10 @@ def test_health(client):
 
 def test_predict_returns_detections(client):
     fake_detections = [Detection("person", 0.92, [10.0, 20.0, 100.0, 200.0])]
-    with patch("app.vision_main.detect", return_value=fake_detections):
+    with (
+        patch("app.vision_main.detect", return_value=fake_detections),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+    ):
         resp = client.post(
             "/predict", files={"file": ("test.jpg", b"fake image bytes", "image/jpeg")}
         )
@@ -59,7 +50,10 @@ def test_predict_returns_detections(client):
 
 
 def test_predict_no_detections_returns_empty_list(client):
-    with patch("app.vision_main.detect", return_value=[]):
+    with (
+        patch("app.vision_main.detect", return_value=[]),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+    ):
         resp = client.post(
             "/predict", files={"file": ("test.jpg", b"fake image bytes", "image/jpeg")}
         )
@@ -67,8 +61,37 @@ def test_predict_no_detections_returns_empty_list(client):
     assert resp.json()["detections"] == []
 
 
+def test_predict_persists_embedding_when_request_id_present(client):
+    with (
+        patch("app.vision_main.detect", return_value=[]),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+        patch("app.vision_main.vision_db.insert_detection_request", return_value=42),
+        patch("app.vision_main.vision_db.insert_detection_embedding") as mock_insert,
+    ):
+        client.post(
+            "/predict", files={"file": ("test.jpg", b"fake image bytes", "image/jpeg")}
+        )
+    mock_insert.assert_called_once_with(42, [0.1, 0.2, 0.3])
+
+
+def test_predict_skips_embedding_insert_when_no_request_id(client):
+    with (
+        patch("app.vision_main.detect", return_value=[]),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+        patch("app.vision_main.vision_db.insert_detection_request", return_value=None),
+        patch("app.vision_main.vision_db.insert_detection_embedding") as mock_insert,
+    ):
+        client.post(
+            "/predict", files={"file": ("test.jpg", b"fake image bytes", "image/jpeg")}
+        )
+    mock_insert.assert_not_called()
+
+
 def test_metrics_exposes_detection_counters(client):
-    with patch("app.vision_main.detect", return_value=[]):
+    with (
+        patch("app.vision_main.detect", return_value=[]),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+    ):
         client.post("/predict", files={"file": ("test.jpg", b"fake", "image/jpeg")})
     resp = client.get("/metrics")
     assert resp.status_code == 200
@@ -77,7 +100,10 @@ def test_metrics_exposes_detection_counters(client):
 
 
 def test_predict_rate_limited_after_ten_requests_per_minute(client):
-    with patch("app.vision_main.detect", return_value=[]):
+    with (
+        patch("app.vision_main.detect", return_value=[]),
+        patch("app.vision_main.embed", return_value=[0.1, 0.2, 0.3]),
+    ):
         for _ in range(10):
             resp = client.post(
                 "/predict", files={"file": ("test.jpg", b"fake", "image/jpeg")}

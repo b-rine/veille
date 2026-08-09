@@ -12,7 +12,7 @@ from slowapi.util import get_remote_address
 import app.db as db
 import app.vision_db as vision_db
 from app.config import require_task_type
-from app.vision_model import detect
+from app.vision_model import detect, embed
 
 DETECTION_REQUESTS = Counter(
     "detection_requests_total", "Total object detection requests"
@@ -28,6 +28,7 @@ async def lifespan(app: FastAPI):
     require_task_type("object_detection")
     db.init_pool()
     vision_db.seed_reference_detections_if_empty()
+    vision_db.seed_reference_embeddings_if_empty()
     yield
 
 
@@ -59,10 +60,15 @@ def predict(request: Request, file: UploadFile = File(...)):
         tmp.write(file.file.read())
         tmp.flush()
         detections = detect(tmp.name)
+        embedding = embed(tmp.name)
     latency_s = time.perf_counter() - t0
     latency_ms = round(latency_s * 1000, 3)
 
-    vision_db.insert_detection_request(detections, len(detections), latency_ms)
+    request_id = vision_db.insert_detection_request(
+        detections, len(detections), latency_ms
+    )
+    if request_id is not None:
+        vision_db.insert_detection_embedding(request_id, embedding)
     DETECTION_REQUESTS.inc()
     DETECTION_LATENCY.observe(latency_s)
 
