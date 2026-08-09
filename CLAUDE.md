@@ -318,6 +318,28 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   rate limiting, unlike tabular's `@limiter.limit(...)` in `app/main.py` —
   each vision request is real ML inference and more expensive per-request
   than tabular's RandomForest, so this asymmetry is worth closing eventually.
+- ~~**Tabular regression adapter**~~ ✅ — Veille's third task-type
+  adapter, per
+  `docs/superpowers/specs/2026-08-09-tabular-regression-adapter-design.md`.
+  A `RandomForestRegressor` on scikit-learn's built-in diabetes dataset
+  (`models/diabetes/`), `task_type: tabular_regression`. Unlike the object
+  detection adapter, needs no new inference dependency — still plain
+  scikit-learn — so `app-regression`/`drift-regression` reuse the existing
+  `Dockerfile`/`Dockerfile.drift` images via Compose `command:` overrides
+  instead of new Dockerfiles, and reuse the same `ghcr.io/b-rine/veille(-drift):latest`
+  tags rather than pushing new ones. Own tables
+  (`regression_predictions`/`regression_reference_samples`, additive
+  only), own response shape (`{prediction: float, uncertainty: float}` —
+  `uncertainty` is the std-dev across the `RandomForestRegressor`'s
+  individual tree predictions, a real ensemble-derived signal rather than
+  a fabricated stand-in for classification's `predict_proba()`-based
+  confidence), and different drift math: a KS test of recent predictions
+  against the reference dataset's true target values (`ks_prediction`)
+  replaces the classification adapter's chi-squared class-count check,
+  which doesn't apply to a continuous target. Third Compose profile:
+  `regression`. Own Grafana dashboard
+  (`grafana-regression`/`dashboards-regression/`), mirroring the
+  `grafana-tabular`/`grafana-vision` split.
 - ~~**Post-merge CI regressions from the object detection adapter**~~ ✅ —
   merging to `main` and pushing surfaced 3 real CI failures invisible to
   local testing throughout implementation and review, because every dev
@@ -555,10 +577,6 @@ a backlog.
 
 **Platform generalization:**
 
-- A third task-type adapter (e.g. text classification, or regression)
-  would be the strongest remaining proof that the task-type adapter
-  architecture actually generalizes, rather than happening to work for
-  exactly the two cases built so far.
 - Embeddings-based drift for the vision adapter (deliberately deferred at
   design time as a materially bigger lift — a separate feature-extractor
   model, similarity computation, a vector store) would catch distribution

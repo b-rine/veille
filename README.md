@@ -4,7 +4,7 @@ An ML observability platform demonstrating prediction serving, structured loggin
 
 > _Veille_ (French: "watch" / "monitoring") — is my model still behaving the way it should in production?
 
-Generalized via a **task-type adapter** architecture: any scikit-learn-style tabular classifier (starting with an example Iris `RandomForestClassifier`), and real-time object detection (YOLOv8n via `ultralytics`), each with its own request schema, DB tables, drift logic, and Grafana dashboard while sharing the same underlying Postgres/Grafana/drift-job infrastructure. Only one adapter runs at a time, selected via a Docker Compose profile. See the Roadmap below for what's next.
+Generalized via a **task-type adapter** architecture: any scikit-learn-style tabular classifier (starting with an example Iris `RandomForestClassifier`), tabular regression (a `RandomForestRegressor` on the diabetes dataset), and real-time object detection (YOLOv8n via `ultralytics`) — each with its own request schema, DB tables, drift logic, and Grafana dashboard while sharing the same underlying Postgres/Grafana/drift-job infrastructure. Only one adapter runs at a time, selected via a Docker Compose profile. See the Roadmap below for what's next.
 
 ## Architecture
 
@@ -22,7 +22,7 @@ incoming request → FastAPI → model inference → log to Postgres
 | Dashboard       | Grafana (provisioned as code) | Visualizes throughput, latency, class distribution, and drift scores     |
 | Simulator       | Python (stdlib only)          | Sends in-distribution then deliberately shifted traffic to trigger drift |
 
-Two adapters implement this pipeline today: **tabular classification** (any scikit-learn-style model) and **object detection** (YOLOv8n). They're mutually exclusive at deploy time — pick one via a Compose profile — but share the same Postgres tables (`alerts`/`drift_scores`), drift-job scheduling pattern, and Docker Compose setup. See [Object detection](#object-detection) below and `models/<name>/config.yaml` for how a model declares which adapter it uses.
+Three adapters implement this pipeline today: **tabular classification** (any scikit-learn-style model), **tabular regression** (any scikit-learn-style regressor), and **object detection** (YOLOv8n). They're mutually exclusive at deploy time — pick one via a Compose profile — but share the same Postgres tables (`alerts`/`drift_scores`), drift-job scheduling pattern, and Docker Compose setup. See [Object detection](#object-detection)/[Regression](#regression) below and `models/<name>/config.yaml` for how a model declares which adapter it uses.
 
 ## Prerequisites
 
@@ -96,6 +96,24 @@ docker compose --profile vision up --build
 curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
 ```
 
+### Regression
+
+The regression adapter runs as a separate Compose profile:
+
+```bash
+docker compose --profile regression up --build
+```
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"age":0.038,"sex":0.05,"bmi":0.062,"bp":0.022,"s1":-0.044,"s2":-0.035,"s3":-0.043,"s4":-0.003,"s5":0.02,"s6":-0.018}'
+```
+
+```json
+{ "prediction": 142.5, "uncertainty": 12.3 }
+```
+
 ## Project Structure
 
 ```text
@@ -106,25 +124,35 @@ veille/
 │   ├── config.py            # Shared model config loader (models/<name>/config.yaml)
 │   ├── db.py                # Shared connection pool + tabular query helpers
 │   ├── schemas.py           # Tabular Pydantic request/response models
+│   ├── regression_main.py   # Regression FastAPI app — /predict, /health, /metrics
+│   ├── regression_model.py  # Regression model singleton
+│   ├── regression_db.py     # Regression query helpers + reference-set seeding
+│   ├── regression_schemas.py # Regression Pydantic request/response models
 │   ├── vision_main.py       # Vision FastAPI app — /predict (multipart), /health, /metrics
 │   ├── vision_model.py      # YOLOv8n inference wrapper (lazy ultralytics import)
 │   └── vision_db.py         # Vision query helpers + reference-set seeding
 ├── drift/
 │   ├── detector.py          # Tabular drift — KS + chi-squared checks
+│   ├── regression_detector.py # Regression drift — KS on predictions
 │   └── vision_detector.py   # Vision drift — detection count/confidence/class-mix
 ├── grafana/
 │   └── provisioning/        # Datasource + both dashboards' JSON (provisioned as code)
 ├── model/
-│   └── train.py             # Trains the example Iris RandomForestClassifier
+│   ├── train.py             # Trains the example Iris RandomForestClassifier
+│   └── train_regression.py  # Trains the example diabetes RandomForestRegressor
 ├── models/
 │   ├── iris/                # Tabular model package (see "Adding a new model")
 │   │   ├── config.yaml      # task_type, feature_names, class_names
 │   │   └── model.pkl        # joblib-dumped classifier (gitignored)
+│   ├── diabetes/            # Regression model package
+│   │   ├── config.yaml      # task_type, feature_names
+│   │   └── model.pkl        # joblib-dumped regressor (gitignored)
 │   └── yolov8n/
 │       └── config.yaml      # task_type: object_detection, model_file
 ├── scripts/
-│   ├── simulate_traffic.py         # Tabular load generator (--phase normal | shifted)
-│   └── simulate_vision_traffic.py  # Vision load generator (--phase normal | shifted)
+│   ├── simulate_traffic.py          # Tabular load generator (--phase normal | shifted)
+│   ├── simulate_regression_traffic.py # Regression load generator (--phase normal | shifted)
+│   └── simulate_vision_traffic.py   # Vision load generator (--phase normal | shifted)
 ├── sql/
 │   └── init.sql              # Schema: predictions/detection_requests/alerts/drift_scores/...
 ├── .env.example
@@ -143,19 +171,19 @@ veille/
 
 All variables are read from `.env` (gitignored). Copy `.env.example` to get started — the defaults work out of the box for local development.
 
-| Variable                      | Service                                                           | Default            | Description                                                                |
-| ----------------------------- | ----------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------- |
-| `COMPOSE_PROFILES`            | docker compose (client-side)                                      | `tabular`          | Which adapter to run: `tabular` (default) or `vision`                      |
-| `ACTIVE_MODEL`                | app(-vision), drift(-vision)                                      | `iris` / `yolov8n` | Which `models/<name>/` package to load (default depends on active profile) |
-| `POSTGRES_DB`                 | postgres, grafana(-tabular/-vision), app(-vision), drift(-vision) | `veille`           | Postgres database name; also used to build `POSTGRES_DSN`                  |
-| `POSTGRES_USER`               | postgres, grafana(-tabular/-vision), app(-vision), drift(-vision) | `veille`           | Postgres role; also used to build `POSTGRES_DSN`                           |
-| `POSTGRES_PASSWORD`           | postgres, grafana(-tabular/-vision), app(-vision), drift(-vision) | `veille`           | Postgres password; also used to build `POSTGRES_DSN`                       |
-| `DRIFT_WINDOW`                | drift                                                             | `100`              | Number of recent predictions compared against the reference                |
-| `DRIFT_INTERVAL_SECONDS`      | drift                                                             | `300`              | Drift job run interval (seconds)                                           |
-| `DRIFT_KS_THRESHOLD`          | drift                                                             | `0.3`              | KS statistic above which a feature drift alert is written                  |
-| `DRIFT_CHI_PVALUE`            | drift                                                             | `0.05`             | Chi-squared p-value below which a prediction drift alert is written        |
-| `ALERT_COOLDOWN_SECONDS`      | drift                                                             | `1800`             | Minimum time between repeat alert writes for the same breach               |
-| `DRIFT_SCORES_RETENTION_DAYS` | drift                                                             | `30`               | How long `drift_scores` rows are kept before being pruned                  |
+| Variable                      | Service                                                                                               | Default                         | Description                                                                |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
+| `COMPOSE_PROFILES`            | docker compose (client-side)                                                                          | `tabular`                       | Which adapter to run: `tabular` (default) or `vision`                      |
+| `ACTIVE_MODEL`                | app(-vision/-regression), drift(-vision/-regression)                                                  | `iris` / `yolov8n` / `diabetes` | Which `models/<name>/` package to load (default depends on active profile) |
+| `POSTGRES_DB`                 | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres database name; also used to build `POSTGRES_DSN`                  |
+| `POSTGRES_USER`               | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres role; also used to build `POSTGRES_DSN`                           |
+| `POSTGRES_PASSWORD`           | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres password; also used to build `POSTGRES_DSN`                       |
+| `DRIFT_WINDOW`                | drift                                                                                                 | `100`                           | Number of recent predictions compared against the reference                |
+| `DRIFT_INTERVAL_SECONDS`      | drift                                                                                                 | `300`                           | Drift job run interval (seconds)                                           |
+| `DRIFT_KS_THRESHOLD`          | drift                                                                                                 | `0.3`                           | KS statistic above which a feature drift alert is written                  |
+| `DRIFT_CHI_PVALUE`            | drift                                                                                                 | `0.05`                          | Chi-squared p-value below which a prediction drift alert is written        |
+| `ALERT_COOLDOWN_SECONDS`      | drift                                                                                                 | `1800`                          | Minimum time between repeat alert writes for the same breach               |
+| `DRIFT_SCORES_RETENTION_DAYS` | drift                                                                                                 | `30`                            | How long `drift_scores` rows are kept before being pruned                  |
 
 ## Adding a new model
 
@@ -189,6 +217,7 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 - [x] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
 - [x] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
+- [x] Tabular regression adapter (third task-type adapter, proving the architecture generalizes)
 - [x] Pin the Grafana image tag
 - [x] Chi-squared score panel in Grafana
 - [x] Confidence score panel in Grafana
@@ -212,7 +241,6 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 **Next steps:**
 
 - [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
-- [ ] A third task-type adapter (e.g. text classification or regression), as the next proof the adapter architecture generalizes
 - [ ] Embeddings-based drift detection for the object detection adapter, beyond today's output-level stats (detection count, confidence, class mix)
 
 See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
