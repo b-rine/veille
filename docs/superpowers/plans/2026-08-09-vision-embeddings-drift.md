@@ -645,7 +645,7 @@ def predict(request: Request, file: UploadFile = File(...)):
 - [ ] **Step 4: Run tests to verify they pass**
 
 Run: `.venv/bin/python -m pytest tests/test_vision_api.py -v`
-Expected: 9 passed.
+Expected: 8 passed.
 
 - [ ] **Step 5: Run the full non-integration suite to confirm no regressions**
 
@@ -756,7 +756,15 @@ def test_no_embedding_drift_when_similar_to_reference():
         {"detection_count": 3, "confidences": [0.9], "class_names": ["person"]}
         for _ in range(20)
     ]
-    similar_embeddings = [[1.0, 0.0, 0.0]] * 20
+    # Alternates between the reference's own two embedding vectors, rather
+    # than repeating just one of them -- with only 2 reference images, KS is
+    # highly sensitive to sample support (verified: repeating a single
+    # matching vector 20 times gives KS=0.5, over threshold, a false
+    # positive), the same lesson test_no_drift_when_similar_to_reference
+    # above already had to apply for detection_count. Alternating between
+    # both reference points matches the reference's own empirical
+    # distribution shape and gives KS=0.0 (verified).
+    similar_embeddings = [_REFERENCE_EMBEDDINGS[0], _REFERENCE_EMBEDDINGS[1]] * 10
     with _patched(recent, _REFERENCE, recent_embeddings=similar_embeddings) as (
         mock_alert,
         _mock_touch,
@@ -771,6 +779,8 @@ def test_embedding_drift_fires_on_shifted_vectors():
         {"detection_count": 3, "confidences": [0.9], "class_names": ["person"]}
         for _ in range(20)
     ]
+    # Orthogonal to the reference centroid -- verified KS=1.0 (maximally
+    # different), comfortably over the 0.3 threshold.
     shifted_embeddings = [[0.0, 1.0, 0.0]] * 20
     with _patched(recent, _REFERENCE, recent_embeddings=shifted_embeddings) as (
         mock_alert,
@@ -781,7 +791,7 @@ def test_embedding_drift_fires_on_shifted_vectors():
         assert "embedding_drift" in alert_types
 ```
 
-If either assertion doesn't hold with these exact vectors (a real KS statistic can differ slightly from hand-reasoned expectations), adjust the vector values — keep `similar_embeddings` genuinely close to `_REFERENCE_EMBEDDINGS` and `shifted_embeddings` genuinely far (e.g. an orthogonal or opposite-signed vector) — this exact kind of numeric-tuning step is what caught real bugs in this project's earlier drift-detector work.
+Both assertions were verified against the real `ks_2samp`/cosine-similarity computation before writing this plan (not just hand-reasoned) — `similar_embeddings` gives `KS=0.0`, `shifted_embeddings` gives `KS=1.0`. If a future scipy/numpy version changes this, the same numeric-tuning approach that caught real bugs in this project's earlier drift-detector work applies: adjust the vectors, keeping `similar_embeddings` genuinely matching the reference's own distribution shape and `shifted_embeddings` genuinely far from it.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
@@ -1006,8 +1016,10 @@ Expected: `/predict` returns a JSON body with `detections`; `detection_embedding
 - [ ] **Step 6: Confirm `appuser` can write torch's weight cache**
 
 ```bash
-docker compose --profile vision exec app-vision sh -c 'ls -la $(python3 -c "import torch; print(torch.hub.get_dir())")/checkpoints/'
+docker compose --profile vision exec app-vision sh -c 'ls -la $(python -c "import torch; print(torch.hub.get_dir())")/checkpoints/'
 ```
+
+(`python`, not `python3` — matches `Dockerfile.vision`'s own `HEALTHCHECK` command, already proven to resolve correctly in this exact image.)
 
 Expected: `resnet18-*.pth` listed, owned by `appuser` — confirms no `Dockerfile.vision` permission fix is needed (unlike YOLO's `yolov8n.pt`, torchvision's weights download to `$HOME/.cache/torch`, which `adduser` already gives `appuser` ownership of, not the `/app` working directory `yolov8n.pt` needed the earlier `chown` fix for). If this step fails with a permission error, `Dockerfile.vision` needs the equivalent fix applied to torch's cache directory — stop and report this rather than guessing at a fix.
 
