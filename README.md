@@ -136,7 +136,7 @@ veille/
 │   ├── regression_detector.py # Regression drift — KS on predictions
 │   └── vision_detector.py   # Vision drift — detection count/confidence/class-mix
 ├── grafana/
-│   └── provisioning/        # Datasource + both dashboards' JSON (provisioned as code)
+│   └── provisioning/        # Datasource + three dashboards' JSON (provisioned as code)
 ├── model/
 │   ├── train.py             # Trains the example Iris RandomForestClassifier
 │   └── train_regression.py  # Trains the example diabetes RandomForestRegressor
@@ -156,7 +156,7 @@ veille/
 ├── sql/
 │   └── init.sql              # Schema: predictions/detection_requests/alerts/drift_scores/...
 ├── .env.example
-├── docker-compose.yml         # tabular/vision Compose profiles
+├── docker-compose.yml         # tabular/vision/regression Compose profiles
 ├── Dockerfile                 # tabular app image
 ├── Dockerfile.drift           # tabular drift image (leaner — no FastAPI/scikit-learn)
 ├── Dockerfile.vision           # vision app image (torch/ultralytics)
@@ -173,7 +173,7 @@ All variables are read from `.env` (gitignored). Copy `.env.example` to get star
 
 | Variable                      | Service                                                                                               | Default                         | Description                                                                |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| `COMPOSE_PROFILES`            | docker compose (client-side)                                                                          | `tabular`                       | Which adapter to run: `tabular` (default) or `vision`                      |
+| `COMPOSE_PROFILES`            | docker compose (client-side)                                                                          | `tabular`                       | Which adapter to run: `tabular` (default), `vision`, or `regression`       |
 | `ACTIVE_MODEL`                | app(-vision/-regression), drift(-vision/-regression)                                                  | `iris` / `yolov8n` / `diabetes` | Which `models/<name>/` package to load (default depends on active profile) |
 | `POSTGRES_DB`                 | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres database name; also used to build `POSTGRES_DSN`                  |
 | `POSTGRES_USER`               | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres role; also used to build `POSTGRES_DSN`                           |
