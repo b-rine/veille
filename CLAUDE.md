@@ -620,6 +620,39 @@ a backlog.
   alert rather than useful signal. Expanding the reference set, or
   switching to a statistical approach less sensitive to tiny reference
   samples, would be needed before this check is actually useful.
+- **Close the drift-detection loop with a retraining trigger.** Today
+  Veille only detects and alerts on drift — nothing acts on it. A natural
+  next chapter: when an alert fires (or, better, when a `drift_scores`
+  threshold is breached persistently across several consecutive cycles,
+  to avoid retraining on one noisy reading), kick off a retraining job
+  that reruns the relevant adapter's `model/train*.py` script against
+  current data and swaps the resulting `model.pkl` into place. This is a
+  materially bigger lift than anything shipped so far: it needs a real
+  trigger mechanism (a process watching the `alerts` table, or a
+  scheduled job), some notion of model versioning (so a bad retrain can
+  be rolled back), and a safe swap-in path — the current
+  `warm_up()`/lazy-load pattern assumes a static `model.pkl` per
+  `ACTIVE_MODEL`, loaded once at process startup, not one that can be
+  hot-swapped mid-run. Turning "observability" into "actionable
+  observability" is the strongest remaining narrative gap in the project.
+
+**Model interpretability:**
+
+- **SHAP-based explainability panel.** A new capability, not an
+  extension of drift detection: surface _why_ a prediction was made, not
+  just whether it drifted. Both tabular adapters
+  (`tabular_classification`'s `RandomForestClassifier`,
+  `tabular_regression`'s `RandomForestRegressor`) are directly compatible
+  with `shap.TreeExplainer` — a plausible first cut computes per-request
+  SHAP values in the same `/predict` handler that already logs to
+  Postgres, stores the top-N feature contributions alongside each
+  prediction row, and adds a new Grafana panel (e.g. average absolute
+  SHAP value per feature, aggregated over a time window) showing which
+  features are actually driving predictions. Needs a new dependency
+  (`shap`), and doesn't naturally extend to the vision adapter — YOLOv8n
+  explainability is a genuinely different, harder problem (e.g. saliency
+  maps, not per-feature attribution) and would be its own separate
+  effort, not a small addition on top of this one.
 
 ## Conventions worth preserving
 
