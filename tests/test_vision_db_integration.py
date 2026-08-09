@@ -28,7 +28,8 @@ def _clean_state():
     with db.get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE detection_requests, detections, reference_detections RESTART IDENTITY CASCADE"
+                "TRUNCATE detection_requests, detections, reference_detections, "
+                "detection_embeddings, reference_embeddings RESTART IDENTITY CASCADE"
             )
     yield
 
@@ -63,3 +64,33 @@ def test_fetch_reference_detection_stats_empty_by_default():
         "confidences": [],
         "class_names": [],
     }
+
+
+def test_insert_detection_request_returns_request_id():
+    detections = [_FakeDetection("person", 0.92, [10.0, 20.0, 100.0, 200.0])]
+
+    request_id = vision_db.insert_detection_request(
+        detections, detection_count=1, latency_ms=50.0
+    )
+
+    assert isinstance(request_id, int)
+
+
+def test_insert_and_fetch_embedding_roundtrips():
+    detections = [_FakeDetection("person", 0.92, [10.0, 20.0, 100.0, 200.0])]
+    request_id = vision_db.insert_detection_request(
+        detections, detection_count=1, latency_ms=50.0
+    )
+    fake_embedding = [0.1, 0.2, 0.3]
+
+    vision_db.insert_detection_embedding(request_id, fake_embedding)
+
+    recent = vision_db.fetch_recent_embeddings(window=10)
+
+    assert recent == [fake_embedding]
+
+
+def test_fetch_reference_embeddings_empty_by_default():
+    embeddings = vision_db.fetch_reference_embeddings()
+
+    assert embeddings == []

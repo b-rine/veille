@@ -3,10 +3,10 @@ from app.db import get_conn
 
 def insert_detection_request(
     detections: list, detection_count: int, latency_ms: float
-) -> None:
+) -> int | None:
     with get_conn() as conn:
         if conn is None:
-            return
+            return None
         with conn.cursor() as cur:
             cur.execute(
                 "INSERT INTO detection_requests (detection_count, latency_ms) VALUES (%s, %s) RETURNING id",
@@ -19,6 +19,7 @@ def insert_detection_request(
                    VALUES (%s, %s, %s, %s, %s, %s, %s)""",
                 [(request_id, d.class_name, d.confidence, *d.bbox) for d in detections],
             )
+            return request_id
 
 
 def fetch_recent_detection_stats(window: int) -> list[dict]:
@@ -104,4 +105,65 @@ def seed_reference_detections_if_empty():
             )
             print(
                 f"Seeded {len(rows)} reference detections from {len(image_paths)} bundled images"
+            )
+
+
+def insert_detection_embedding(request_id: int, embedding: list[float]) -> None:
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.execute(
+                "INSERT INTO detection_embeddings (request_id, embedding) VALUES (%s, %s)",
+                (request_id, embedding),
+            )
+
+
+def fetch_recent_embeddings(window: int) -> list[list[float]]:
+    with get_conn() as conn:
+        if conn is None:
+            return []
+        with conn.cursor() as cur:
+            cur.execute(
+                """SELECT de.embedding
+                   FROM detection_embeddings de
+                   JOIN detection_requests dr ON dr.id = de.request_id
+                   ORDER BY dr.ts DESC
+                   LIMIT %s""",
+                (window,),
+            )
+            return [list(row[0]) for row in cur.fetchall()]
+
+
+def fetch_reference_embeddings() -> list[list[float]]:
+    with get_conn() as conn:
+        if conn is None:
+            return []
+        with conn.cursor() as cur:
+            cur.execute("SELECT embedding FROM reference_embeddings")
+            return [list(row[0]) for row in cur.fetchall()]
+
+
+def seed_reference_embeddings_if_empty():
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM reference_embeddings")
+            if cur.fetchone()[0] > 0:
+                return
+            from ultralytics import ASSETS
+
+            from app.vision_model import embed
+
+            image_paths = sorted(ASSETS.glob("*.jpg"))
+            rows = [
+                (image_path.name, embed(str(image_path))) for image_path in image_paths
+            ]
+            cur.executemany(
+                "INSERT INTO reference_embeddings (image_name, embedding) VALUES (%s, %s)",
+                rows,
+            )
+            print(
+                f"Seeded {len(rows)} reference embeddings from {len(image_paths)} bundled images"
             )
