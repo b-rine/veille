@@ -157,5 +157,23 @@ services:
     depends_on:
       - postgres
 
+  grafana-regression:
+    profiles: [regression]
+    image: grafana/grafana:13.1.1
+    ports:
+      - 3000:3000
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: true
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: true
+      POSTGRES_DB: ${POSTGRES_DB:-veille}
+      POSTGRES_USER: ${POSTGRES_USER:-veille}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./grafana/provisioning/dashboards-regression:/etc/grafana/provisioning/dashboards
+    depends_on:
+      - postgres
+
 volumes:
   postgres_data:
