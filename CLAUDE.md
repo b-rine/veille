@@ -417,7 +417,19 @@ tabular` explicitly.
   return type changed as part of this work:
   `vision_db.insert_detection_request()` now returns the new row's id
   (previously discarded) so the embedding insert can satisfy its foreign
-  key.
+  key. **Known limitation, documented but not fixed by this plan:** the
+  reference set is only the 2 bundled `ultralytics.ASSETS` images
+  (`bus.jpg`/`zidane.jpg`), and with only 2 reference points the KS test's
+  empirical CDF is too coarse to meaningfully discriminate drift from
+  normal traffic — even genuinely in-distribution input can exceed the
+  shared `DRIFT_KS_THRESHOLD` (0.3), empirically observed live: sending
+  `bus.jpg` itself (a reference image) through `/predict` produced
+  `ks_embedding_similarity=0.5`. As shipped, this check should be read as
+  "always signals some drift" rather than a clean drift/no-drift
+  discriminator. Expanding the reference image set, or switching the
+  statistical approach (e.g. leave-one-out centroids to remove
+  self-reference bias, or a proper multivariate two-sample test), would
+  address it, but both were out of scope for this plan.
 - Both share a **task-type adapter** architecture: model packages under
   `models/<name>/` with a `config.yaml` declaring `task_type`; the
   `alerts`/`drift_scores` tables and the drift-job/cooldown machinery are
@@ -597,6 +609,17 @@ a backlog.
   slow). If that trade-off stops being acceptable, a separate scheduled or
   manually-triggered workflow would restore automated build-breakage
   detection for the vision image without slowing down every push.
+
+**Drift detection:**
+
+- **Grow the vision embedding drift check's reference set.** As shipped
+  (see the "Embeddings-based drift for the vision adapter" roadmap entry
+  above), the reference set is only the 2 bundled `ultralytics.ASSETS`
+  images, which is too small for the KS statistic to meaningfully
+  discriminate drift from normal traffic — it behaves as a near-permanent
+  alert rather than useful signal. Expanding the reference set, or
+  switching to a statistical approach less sensitive to tiny reference
+  samples, would be needed before this check is actually useful.
 
 ## Conventions worth preserving
 

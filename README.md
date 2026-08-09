@@ -101,6 +101,8 @@ Each request also computes a whole-image embedding (a pretrained
 the detection results. The drift job compares recent embeddings against a
 small reference set to catch visual distribution shift the output-level
 stats (detection count, confidence, class mix) can't see on their own.
+That reference set is currently just 2 images, which is too small for a
+reliable drift/no-drift signal — see `CLAUDE.md` for details.
 
 ### Regression
 
