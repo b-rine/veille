@@ -13,7 +13,12 @@ from app.db import (
     prune_drift_scores,
     touch_alert,
 )
-from app.vision_db import fetch_recent_detection_stats, fetch_reference_detection_stats
+from app.vision_db import (
+    fetch_recent_detection_stats,
+    fetch_recent_embeddings,
+    fetch_reference_detection_stats,
+    fetch_reference_embeddings,
+)
 
 DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
 DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
@@ -37,6 +42,10 @@ def _fire_alert(
         return
     new_id = insert_alert(alert_type, feature_name, score, threshold)
     _alert_state[key] = (now, new_id)
+
+
+def _cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
+    return float(np.dot(a, b) / (np.linalg.norm(a) * np.linalg.norm(b)))
 
 
 def check_drift():
@@ -105,6 +114,24 @@ def check_drift():
                     "class_distribution_drift", None, float(chi_stat), DRIFT_CHI_PVALUE
                 )
                 alerts_fired.append("class_distribution_drift")
+
+    # --- embedding similarity drift (KS test on similarity-to-centroid) ---
+    reference_embeddings = fetch_reference_embeddings()
+    recent_embeddings = fetch_recent_embeddings(DRIFT_WINDOW)
+    if reference_embeddings and recent_embeddings:
+        ref_array = np.array(reference_embeddings)
+        centroid = ref_array.mean(axis=0)
+        ref_similarities = np.array(
+            [_cosine_similarity(v, centroid) for v in ref_array]
+        )
+        rec_similarities = np.array(
+            [_cosine_similarity(np.array(v), centroid) for v in recent_embeddings]
+        )
+        ks_stat, _ = ks_2samp(rec_similarities, ref_similarities)
+        scores["ks_embedding_similarity"] = round(float(ks_stat), 6)
+        if ks_stat > DRIFT_KS_THRESHOLD:
+            _fire_alert("embedding_drift", None, float(ks_stat), DRIFT_KS_THRESHOLD)
+            alerts_fired.append("embedding_drift")
 
     insert_drift_scores(scores)
     prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
