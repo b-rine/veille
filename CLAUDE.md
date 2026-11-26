@@ -68,8 +68,8 @@ Commits: `4f1e8a1`, `6df459b`, `bd9de9d`
 - `app/main.py` — FastAPI `lifespan` calls `init_pool()` +
   `seed_reference_if_empty()` on startup. `/predict` now times inference and
   writes a row per request.
-- `docker-compose.yml` — `postgres` (15-alpine, mounts `init.sql`, has a
-  healthcheck) + `app` (waits for `postgres: condition: service_healthy`).
+- `docker-compose.yml` — `postgres` (19-alpine on `postgres19_data`, mounts
+  `init.sql`, has a healthcheck) + `app` (waits for `postgres: condition: service_healthy`).
 - If `POSTGRES_DSN` is unset, `app/db.py` silently no-ops — lets you run the
   API standalone without Docker for quick iteration.
 
@@ -154,10 +154,8 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > This branch changed `predictions`/`reference_samples` from named float
 > columns to a `features JSONB` column (+ a new `prediction_label` column).
 > `sql/init.sql` only runs via Postgres's `docker-entrypoint-initdb.d`
-> mechanism when the data directory is **empty**. `docker-compose.yml` uses a
-> **persistent named volume** (`postgres_data`). CI's deploy job was removed
-> on 2026-11-25, so the volume-wipe advice below applies to manual
-> `./deploy.sh` deploys.
+> mechanism when the data directory is **empty**. Existing Postgres 15
+> installations store their data in the persistent `postgres_data` volume.
 >
 > **Net effect if this isn't handled:** a manual deploy to a host whose
 > `postgres_data` volume has the _old_ schema silently runs new code against
@@ -165,29 +163,89 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > breaks, Grafana panels go blank — and `/health` keeps reporting green the
 > whole time, so nothing looks wrong from the outside.
 >
-> **Before this reaches a host with an existing `postgres_data` volume, check
-> its schema first.** Only a volume with the _old_ schema needs wiping:
+> **Run this schema check before upgrading, against the still-running
+> Postgres 15 stack.**
 >
 > ```bash
 > ssh <host> "cd ~/veille && docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"\\d predictions\"'"
 > ```
 >
 > This reads the user and database from the container, as `deploy.sh` does.
-> If it lists a `features` (`jsonb`) column, the volume already has the new
-> schema: deploy as usual and **don't** wipe it, because wiping deletes all of
-> its data. Wipe only when the command succeeds and `features` is absent. If
-> it errors, the schema is unknown, so fix the check first. To wipe, so that
-> `sql/init.sql` re-runs against a fresh, empty database (this deletes that
-> host's data):
+> If it lists a `features` (`jsonb`) column, keep the volume and follow the
+> migration steps below. If the check errors, resolve the error first.
+> If the command succeeds and shows the old named-column schema, use a fresh
+> database because the migration would copy the legacy schema.
 >
-> ```bash
-> ssh <host> "cd ~/veille && docker compose down -v"
-> ```
+> 1. Take a `pg_dump` backup of the Postgres 15 database and verify it.
+> 2. Bring down the Postgres 15 stack with `docker compose down` (omit `-v`).
+> 3. With the owner's approval, remove only the old database volume with
+>    `docker volume rm <project>_postgres_data`.
 >
-> Then deploy as usual. This is a one-time step for this schema change, not a
-> standing requirement — routine deploys after this point don't need it. When
-> and how to actually roll this out to the live VM is a decision for the
-> project owner, not something automated here.
+> Deploy Postgres 19 to initialize a fresh database. With the old volume gone
+> and no migration marker, the check passes.
+
+### Upgrading an existing host to Postgres 19
+
+Postgres 19 cannot open a Postgres 15 data directory because the on-disk format
+is tied to the major version. Starting with 18, the official image expects a
+mount at `/var/lib/postgresql` and keeps the data in a versioned subdirectory
+(`/var/lib/postgresql/19/docker` for 19). Veille mounts `postgres19_data` there.
+
+Run the legacy-schema check above first. Once the new Compose files and script
+are on the host, migrate on the machine that runs the stack. Use the existing
+Compose project name and the same `VEILLE_BACKUP_DIR` for migration and all
+later checks, including checks run over SSH by `deploy.sh`.
+
+```bash
+ssh <host> "cd ~/veille && ./scripts/upgrade-postgres.sh"
+```
+
+For a local stack, run this from the repository root.
+
+```bash
+./scripts/upgrade-postgres.sh
+```
+
+The migration stops the stack, dumps Postgres 15, restores to Postgres 19,
+verifies table contents and sequence state, and applies `sql/init.sql`.
+`$VEILLE_BACKUP_DIR` (default `~/veille-backups` on the stack host; the script
+refuses a directory inside the repository, which deploys sync) holds the
+SQL dump, verification fingerprints, and completion marker
+`postgres19-migrated-<project>` outside the deploy sync directory.
+
+The read-only `./scripts/upgrade-postgres.sh --check` exits 0 if a recorded
+migration matches the current target volume, its creation time, and the
+random migration ID written into it, or if both
+the marker and Postgres 15 volume are absent. It exits 3 if migration is pending
+or the recorded target is missing or mismatched. After syncing files and
+ensuring `.env` exists, `deploy.sh` runs this check over SSH before starting the
+stack. It prints the migration command on status 3 and aborts on any nonzero
+status, leaving any running stack in place. After a successful migration,
+re-run `./deploy.sh` or start the local stack with Compose.
+
+#### Recovery
+
+- If migration fails before writing the marker, the old volume remains
+  available. To restart on 15, run `git checkout <pre-upgrade>` and
+  `./deploy.sh <user@host>`. To retry, inspect the failed target and remove it with
+  `docker volume rm <project>_postgres19_data` before re-running the migration.
+- To roll back after cutover, first verify the old volume with
+  `docker volume inspect <project>_postgres_data`. Dump any writes made on 19
+  since cutover that you need to keep (they do not transfer automatically), then
+  run `docker compose down` (without `-v`, since a stopped container still holds
+  its volume). Delete the marker from `$VEILLE_BACKUP_DIR`, remove the 19 volume
+  with `docker volume rm <project>_postgres19_data` (Docker cannot rename
+  volumes), and redeploy the pre-upgrade revision (the commit before the
+  Postgres 19 change; `git checkout <pre-upgrade>`) with `./deploy.sh <user@host>`. A
+  later upgrade will migrate the current Postgres 15 data.
+- Once you have verified the Postgres 19 deployment and are satisfied, retire
+  the old volume with `docker volume rm <project>_postgres_data` and keep the
+  marker. Rolling back via the previous commit requires the old volume.
+  After retirement, restore the latest dump from `$VEILLE_BACKUP_DIR` into
+  Postgres 15 on a fresh volume to recover the data as of that dump.
+
+When and how to run this migration on the live VM is the project owner's
+decision; nothing here runs it automatically.
 
 The object-detection-adapter branch's new tables (`detection_requests`,
 `detections`, `reference_detections`) are additive only — no existing table
@@ -238,7 +296,8 @@ make setup
 `deploy.sh` rsyncs the repo to the VM (excluding `.git`, `.venv`, `.env`),
 copies `.env.example` → `.env` on the remote only if `.env` doesn't already
 exist there (so redeploys never clobber remote-customized credentials), then
-runs `docker compose up --build -d` over SSH. Re-running it after a local
+checks for a pending Postgres migration before running
+`docker compose up --build -d` over SSH. Re-running it after a local
 change just syncs and restarts — safe to run repeatedly.
 
 Grafana will be at `http://<vm-ip>:3000`, the API at `http://<vm-ip>:8000`.

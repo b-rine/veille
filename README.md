@@ -94,7 +94,9 @@ veille/
 - [Docker](https://docs.docker.com/get-docker/) with the Compose plugin.
 - GNU Make and Python 3.14 for local setup and model training.
 
-Run these commands from the repository root. `make setup` creates or clears `.venv`, installs `requirements.txt`, and trains both the Iris classifier and the diabetes regressor.
+If you are upgrading an installation from before Postgres 19, keep your existing `.env`, Compose project name, and `VEILLE_BACKUP_DIR`. Before your first `docker compose up` with the new configuration, run `./scripts/upgrade-postgres.sh --check` and proceed only if it passes. If the check reports a pending migration, run `./scripts/upgrade-postgres.sh` first. See [the upgrade and recovery steps](CLAUDE.md#upgrading-an-existing-host-to-postgres-19).
+
+For a fresh installation, run these commands from the repository root. `make setup` creates or clears `.venv`, installs `requirements.txt`, and trains both the Iris classifier and the diabetes regressor.
 
 ```bash
 make setup
@@ -102,7 +104,7 @@ cp .env.example .env
 docker compose up --build
 ```
 
-The copied environment file selects the `tabular` profile. To switch adapters, run `docker compose down` with the current profile configured, then edit `COMPOSE_PROFILES` in `.env` to select `vision` or `regression` and run `docker compose up --build` again. Select one profile at a time because the API and Grafana host ports are shared.
+The copied environment file selects the `tabular` profile. To switch adapters, run `docker compose down` with the current profile configured, then edit `COMPOSE_PROFILES` in `.env` to select `vision` or `regression` and run `docker compose up --build` again. Select one profile at a time because the API and Grafana host ports are shared. If the profile switch is also your first startup after upgrading an installation from before Postgres 19, keep the same Compose project name and `VEILLE_BACKUP_DIR` and pass `./scripts/upgrade-postgres.sh --check` or complete the migration before running `docker compose up`.
 
 | Service    | Address                 | Notes                   |
 | ---------- | ----------------------- | ----------------------- |
