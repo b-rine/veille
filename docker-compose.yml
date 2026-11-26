@@ -115,7 +115,7 @@ services:
 
   grafana-tabular:
     profiles: [tabular]
-    image: grafana/grafana:13.1.1
+    image: grafana/grafana:13.3.1
     ports:
       - 3000:3000
     environment:
@@ -133,7 +133,7 @@ services:
 
   grafana-vision:
     profiles: [vision]
-    image: grafana/grafana:13.1.1
+    image: grafana/grafana:13.3.1
     ports:
       - 3000:3000
     environment:
@@ -151,7 +151,7 @@ services:
 
   grafana-regression:
     profiles: [regression]
-    image: grafana/grafana:13.1.1
+    image: grafana/grafana:13.3.1
     ports:
       - 3000:3000
     environment:
