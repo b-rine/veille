@@ -214,7 +214,8 @@ SQL dump, verification fingerprints, and completion marker
 `postgres19-migrated-<project>` outside the deploy sync directory.
 
 The read-only `./scripts/upgrade-postgres.sh --check` exits 0 if a recorded
-migration matches the current target volume and its creation time, or if both
+migration matches the current target volume, its creation time, and the
+random migration ID written into it, or if both
 the marker and Postgres 15 volume are absent. It exits 3 if migration is pending
 or the recorded target is missing or mismatched. After syncing files and
 ensuring `.env` exists, `deploy.sh` runs this check over SSH before starting the
@@ -234,7 +235,8 @@ re-run `./deploy.sh` or start the local stack with Compose.
   run `docker compose down` (without `-v`, since a stopped container still holds
   its volume). Delete the marker from `$VEILLE_BACKUP_DIR`, remove the 19 volume
   with `docker volume rm <project>_postgres19_data` (Docker cannot rename
-  volumes), and redeploy the previous commit with `./deploy.sh <user@host>`. A
+  volumes), and redeploy the pre-upgrade revision (the commit before the
+  Postgres 19 change; `git checkout <pre-upgrade>`) with `./deploy.sh <user@host>`. A
   later upgrade will migrate the current Postgres 15 data.
 - Once you have verified the Postgres 19 deployment and are satisfied, retire
   the old volume with `docker volume rm <project>_postgres_data` and keep the
