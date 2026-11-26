@@ -25,10 +25,23 @@ rsync -az --delete \
 echo "==> Ensuring .env exists on remote (won't overwrite an existing one)"
 ssh "$REMOTE" "cd $REMOTE_PATH && [ -f .env ] || cp .env.example .env"
 
+echo "==> Checking for a pending Postgres 19 migration"
+set +e
+ssh "$REMOTE" "cd $REMOTE_PATH && bash scripts/upgrade-postgres.sh --check"
+status=$?
+set -e
+case $status in
+  0) ;;
+  3) echo "Postgres 19 migration required; stack NOT started. Migrate first: ssh $REMOTE \"cd $REMOTE_PATH && ./scripts/upgrade-postgres.sh\" then re-run $0" >&2
+     exit 1 ;;
+  *) echo "Postgres 19 migration check failed (status $status); stack NOT started." >&2
+     exit 1 ;;
+esac
+
 echo "==> Starting stack"
 ssh "$REMOTE" "cd $REMOTE_PATH && docker compose up --build -d"
 
 echo "==> Applying schema (idempotent — safe to re-run)"
-ssh "$REMOTE" "cd $REMOTE_PATH && docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < sql/init.sql"
+ssh "$REMOTE" "cd $REMOTE_PATH && docker compose exec -T postgres sh -c 'psql -v ON_ERROR_STOP=1 -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\"' < sql/init.sql"
 
 echo "==> Done."
