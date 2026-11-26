@@ -9,6 +9,6 @@ apscheduler==3.11.3
 prometheus-client==0.26.0
 PyYAML==6.0.3
 slowapi==0.1.10
-limits==3.6.0
+limits==5.8.0
 h11==0.16.0
 idna==3.20
