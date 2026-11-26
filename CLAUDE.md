@@ -208,7 +208,8 @@ For a local stack, run this from the repository root.
 
 The migration stops the stack, dumps Postgres 15, restores to Postgres 19,
 verifies table contents and sequence state, and applies `sql/init.sql`.
-`$VEILLE_BACKUP_DIR` (default `~/veille-backups` on the stack host) holds the
+`$VEILLE_BACKUP_DIR` (default `~/veille-backups` on the stack host; the script
+refuses a directory inside the repository, which deploys sync) holds the
 SQL dump, verification fingerprints, and completion marker
 `postgres19-migrated-<project>` outside the deploy sync directory.
 
@@ -225,14 +226,16 @@ re-run `./deploy.sh` or start the local stack with Compose.
 
 - If migration fails before writing the marker, the old volume remains
   available. To restart on 15, run `git checkout <pre-upgrade>` and
-  `./deploy.sh`. To retry, inspect the failed target and remove it with
+  `./deploy.sh <user@host>`. To retry, inspect the failed target and remove it with
   `docker volume rm <project>_postgres19_data` before re-running the migration.
 - To roll back after cutover, first verify the old volume with
-  `docker volume inspect <project>_postgres_data`. Stop the stack and preserve
-  the Postgres 19 data. Dump any writes made since cutover that you need to keep,
-  since they do not transfer automatically. Delete the marker from
-  `$VEILLE_BACKUP_DIR`, then remove or rename the 19 volume and redeploy the
-  previous commit. A later upgrade will migrate the current Postgres 15 data.
+  `docker volume inspect <project>_postgres_data`. Dump any writes made on 19
+  since cutover that you need to keep (they do not transfer automatically), then
+  run `docker compose down` (without `-v`, since a stopped container still holds
+  its volume). Delete the marker from `$VEILLE_BACKUP_DIR`, remove the 19 volume
+  with `docker volume rm <project>_postgres19_data` (Docker cannot rename
+  volumes), and redeploy the previous commit with `./deploy.sh <user@host>`. A
+  later upgrade will migrate the current Postgres 15 data.
 - Once you have verified the Postgres 19 deployment and are satisfied, retire
   the old volume with `docker volume rm <project>_postgres_data` and keep the
   marker. Rolling back via the previous commit requires the old volume.
