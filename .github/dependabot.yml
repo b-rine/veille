@@ -31,10 +31,10 @@ updates:
       minor-and-patch:
         patterns: ["*"]
         update-types: [minor, patch]
-  - package-ecosystem: "docker-compose"
-    directory: "/"
+  - package-ecosystem: docker-compose
+    directory: /
     schedule:
-      interval: "weekly"
+      interval: weekly
     groups:
       compose-minor-and-patch:
         patterns: ["*"]
