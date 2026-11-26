@@ -32,7 +32,9 @@ status=$?
 set -e
 case $status in
   0) ;;
-  3) echo "Postgres 19 migration required; stack NOT started. Migrate first: ssh $REMOTE \"cd $REMOTE_PATH && ./scripts/upgrade-postgres.sh\" then re-run $0" >&2
+  3) echo "Postgres 19 check failed (see the reason above); stack NOT started." >&2
+     echo "If it reports a pending migration, run: ssh $REMOTE \"cd $REMOTE_PATH && ./scripts/upgrade-postgres.sh\" then re-run $0" >&2
+     echo "If it reports a missing or mismatched Postgres 19 volume, see \"Upgrading an existing host to Postgres 19\" in CLAUDE.md." >&2
      exit 1 ;;
   *) echo "Postgres 19 migration check failed (status $status); stack NOT started." >&2
      exit 1 ;;
