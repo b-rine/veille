@@ -250,8 +250,6 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 
 **Next steps:**
 
-- [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
-
 See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
 
 ## License

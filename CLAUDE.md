@@ -155,16 +155,15 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > columns to a `features JSONB` column (+ a new `prediction_label` column).
 > `sql/init.sql` only runs via Postgres's `docker-entrypoint-initdb.d`
 > mechanism when the data directory is **empty**. `docker-compose.yml` uses a
-> **persistent named volume** (`postgres_data`), and `.github/workflows/ci.yml`
-> has a live `deploy` job that runs `docker compose pull && docker compose up
--d --no-build` against the real Oracle Cloud VM on every push to `main` —
-> which does **not** reset volumes.
+> **persistent named volume** (`postgres_data`). CI's deploy job was removed
+> on 2026-11-25, so the volume-wipe advice below applies to manual
+> `./deploy.sh` deploys.
 >
-> **Net effect if this isn't handled:** merging to `main` silently deploys
-> new code against the _old_ schema on that VM. `/predict` breaks (missing
-> `features` column), the drift job breaks, Grafana panels go blank — and
-> `/health` keeps reporting green the whole time, so nothing looks wrong from
-> the outside.
+> **Net effect if this isn't handled:** a manual deploy to a host whose
+> `postgres_data` volume has the _old_ schema silently runs new code against
+> that schema. `/predict` breaks (missing `features` column), the drift job
+> breaks, Grafana panels go blank — and `/health` keeps reporting green the
+> whole time, so nothing looks wrong from the outside.
 >
 > **Before this reaches a host with an existing `postgres_data` volume, wipe
 > it** so `sql/init.sql` re-runs against a fresh, empty database:
@@ -186,22 +185,15 @@ existing `postgres_data` volume won't get these tables automatically, so the
 `vision` profile will hard-fail there (`relation "detection_requests" does
 not exist`) until the new DDL is applied, e.g.
 `docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/init.sql`
-(safe to re-run — every statement is `CREATE TABLE IF NOT EXISTS`). As of the
-hardening pass, `deploy.sh` and CI's `deploy` job both re-run this
-automatically on every deploy, so this is now a no-op in practice — the
-manual command above is only still needed for a host that hasn't redeployed
-since that change landed.
+(safe to re-run — all of its DDL is `IF NOT EXISTS`). As of the hardening
+pass, `deploy.sh` re-runs this automatically on every deploy, so this is now a
+no-op in practice — the manual command above is only still needed for a host
+that hasn't redeployed since that change landed.
 
 The stack is plain Docker Compose — steps are identical on any Linux VM.
 
-> **CI's `deploy` job currently fails on every push — pre-existing, not
-> caused by any change in this log.** It SSHes into an Oracle Cloud VM
-> using `ORACLE_HOST`/`ORACLE_SSH_USER`/`ORACLE_SSH_KEY` repo secrets that
-> were never configured (`error: missing server host`), so it fails before
-> ever reaching a real host. `Lint`/`Test`/`Build`/`Push Image` are
-> unaffected and pass independently. Until those secrets are set against a
-> real VM, "auto-deploys on push to `main`" (described above) is
-> aspirational, not actual — see "Next steps" below.
+> CI's `deploy` job was removed on 2026-11-25 (on its last run the host had
+> no `~/veille` checkout), and deployment is now manual via `./deploy.sh`.
 
 ### Provider comparison
 
@@ -558,7 +550,7 @@ docker compose exec postgres psql -U veille -c \
 
 - **sklearn version mismatch:** the dev venv was originally created with a
   loose `pip install scikit-learn` (grabbed 1.9.0 latest) while
-  `requirements.txt` pins 1.5.2 for the Docker image. The model pickle
+  `requirements.txt` pinned 1.5.2 at the time. The model pickle
   trained under 1.9.0 produced `InconsistentVersionWarning` when unpickled
   under 1.5.2 inside the container. Fix: always `pip install -r
 requirements.txt` into the venv before running `model/train.py`, so the
@@ -600,10 +592,6 @@ a backlog.
 
 **Infrastructure / deploy:**
 
-- **Configure the Oracle VM deploy secrets** (`ORACLE_HOST`/
-  `ORACLE_SSH_USER`/`ORACLE_SSH_KEY`) so CI's `deploy` job actually runs
-  against a real host instead of failing immediately — see the callout in
-  "Deployment notes" above.
 - `Dockerfile.vision`/`Dockerfile.vision-drift` aren't built in CI
   (deliberate, to keep the default tabular CI path fast — torch install is
   slow). If that trade-off stops being acceptable, a separate scheduled or
