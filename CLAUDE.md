@@ -213,7 +213,10 @@ The stack is plain Docker Compose — steps are identical on any Linux VM.
 #    once to install Docker:
 ssh root@<vm-ip> "curl -fsSL https://get.docker.com | sh"
 
-# 2. Train the model locally first — the pickle is gitignored so it must exist
+# 2. Recreate .venv on Python 3.14 and train both models locally.
+#    deploy.sh ships the local pickles and checks for the Iris pickle only.
+#    After a dependency update (e.g. scikit-learn 1.5 → 1.9), run make setup
+#    and deploy only after it succeeds.
 make setup
 
 # 3. Sync the repo and start the stack
