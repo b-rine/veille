@@ -1,12 +1,12 @@
 # Veille
 
-An ML observability platform demonstrating prediction serving, structured logging, statistical drift detection, and live dashboarding — containerized with Docker Compose.
+ML observability platform with prediction serving, structured logging, drift detection and live dashboards
 
-> _Veille_ (French: "watch" / "monitoring") — is my model still behaving the way it should in production?
+## Overview
 
-Generalized via a **task-type adapter** architecture: any scikit-learn-style tabular classifier (starting with an example Iris `RandomForestClassifier`), tabular regression (a `RandomForestRegressor` on the diabetes dataset), and real-time object detection (YOLOv8n via `ultralytics`) — each with its own request schema, DB tables, drift logic, and Grafana dashboard while sharing the same underlying Postgres/Grafana/drift-job infrastructure. Only one adapter runs at a time, selected via a Docker Compose profile. See the Roadmap below for what's next.
+_Veille_ means “watch” or “monitoring” in French. The project asks whether a model is still behaving as expected in production.
 
-## Architecture
+### Architecture
 
 ```text
 incoming request → FastAPI → model inference → log to Postgres
@@ -14,116 +14,26 @@ incoming request → FastAPI → model inference → log to Postgres
                               Grafana dashboard ← Postgres ← drift detection job
 ```
 
-| Component       | Technology                    | Role                                                                     |
-| --------------- | ----------------------------- | ------------------------------------------------------------------------ |
-| API             | FastAPI                       | Serves predictions; exposes `/predict`, `/health`, and `/metrics`        |
-| Storage         | Postgres                      | Logs every prediction, holds the reference distribution, stores alerts   |
-| Drift detection | APScheduler + scipy           | Runs KS test and chi-squared against the reference distribution          |
-| Dashboard       | Grafana (provisioned as code) | Visualizes throughput, latency, class distribution, and drift scores     |
-| Simulator       | Python (stdlib only)          | Sends in-distribution then deliberately shifted traffic to trigger drift |
+Veille serves tabular classification with an Iris random forest, tabular regression with a diabetes random forest, and object detection with YOLOv8n. Each adapter has its own inputs, prediction tables, drift checks, and dashboard. Adapters share the `alerts` and `drift_scores` tables and the same scheduling pattern. See [Object detection](#object-detection), [Regression](#regression), and the task type in each `models/<name>/config.yaml`.
 
-Three adapters implement this pipeline today: **tabular classification** (any scikit-learn-style model), **tabular regression** (any scikit-learn-style regressor), and **object detection** (YOLOv8n). They're mutually exclusive at deploy time — pick one via a Compose profile — but share the same Postgres tables (`alerts`/`drift_scores`), drift-job scheduling pattern, and Docker Compose setup. See [Object detection](#object-detection)/[Regression](#regression) below and `models/<name>/config.yaml` for how a model declares which adapter it uses.
+### Roadmap
 
-## Prerequisites
+Implemented work includes profile-specific Grafana dashboards, pinned Grafana images, chi-squared and confidence panels, alert deduplication, continuous traffic simulation, and separate drift images. All adapters expose Prometheus metrics and apply rate limits to prediction requests. Startup checks validate the model task type, and the detection schema indexes `detections.request_id`. The project also includes unit and Postgres integration tests, CI, and a deployment script that reapplies the idempotent schema.
 
-- [Docker](https://docs.docker.com/get-docker/) ≥ 24 with the Compose plugin
-- Python 3.14 (to train the model or run the simulator outside Docker)
+See [Next steps](CLAUDE.md#next-steps--ideas-to-enhance-or-extend-this-project) for planned extensions.
 
-## Getting Started
+## Tech stack
 
-```bash
-# 1. Set up the Python environment (Python 3.14) and train both models
-make setup                     # or: python3.14 -m venv --clear .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python model/train.py && .venv/bin/python model/train_regression.py
+| Component       | Technology                        | Role                                                                                                           |
+| --------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| API             | Python 3.14, FastAPI, Uvicorn     | Serves predictions, health checks, and Prometheus metrics                                                      |
+| Models          | scikit-learn, joblib, Ultralytics | Trains and loads tabular random forests and runs YOLOv8n inference                                             |
+| Storage         | PostgreSQL                        | Stores prediction logs, reference samples, drift scores, and alerts                                            |
+| Drift detection | APScheduler, SciPy                | Schedules comparisons against reference data using Kolmogorov–Smirnov and, where applicable, chi-squared tests |
+| Dashboards      | Grafana                           | Provisions dashboards for prediction activity, latency, and drift                                              |
+| Simulation      | Python, NumPy, scikit-learn       | Generates normal and shifted Iris requests                                                                     |
 
-# 2. Configure environment
-cp .env.example .env           # defaults are fine for local development
-
-# 3. Start the stack
-docker compose up --build
-```
-
-| Service  | URL                     | Notes                                                     |
-| -------- | ----------------------- | --------------------------------------------------------- |
-| FastAPI  | <http://localhost:8000> | Swagger UI at `/docs`                                     |
-| Grafana  | <http://localhost:3000> | No login required                                         |
-| Postgres | localhost:5432          | Connect via `docker compose exec postgres psql -U veille` |
-
-The reference distribution (150 Iris training rows) is seeded automatically on first startup.
-
-## Usage
-
-### Prediction
-
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"sepal_length":5.1,"sepal_width":3.5,"petal_length":1.4,"petal_width":0.2}'
-```
-
-```json
-{ "prediction": 0, "class_name": "setosa", "confidence": 1.0 }
-```
-
-### Triggering drift
-
-The simulator sends requests in two phases to demonstrate the drift detection pipeline end-to-end:
-
-```bash
-# Normal traffic — drawn from the real Iris distribution
-python scripts/simulate_traffic.py --phase normal
-
-# Shifted traffic — petal features scaled ×3, causing distribution shift
-python scripts/simulate_traffic.py --phase shifted
-```
-
-After the shifted phase, wait up to 5 minutes for the drift job to fire. Check the **Feature Drift Scores** and **Active Alerts** panels in Grafana; widen the time range to **Last 24h** if panels show "No data".
-
-For a live demo, `--continuous` sends traffic indefinitely at a configurable rate instead of stopping after `--count` requests — stop it with Ctrl+C:
-
-```bash
-python scripts/simulate_traffic.py --phase normal --continuous --rate 5
-```
-
-### Object detection
-
-The object detection adapter runs as a separate Compose profile:
-
-```bash
-docker compose --profile vision up --build
-```
-
-```bash
-curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
-```
-
-Each request also computes a whole-image embedding (a pretrained
-`torchvision` ResNet18, classification head removed), stored alongside
-the detection results. The drift job compares recent embeddings against a
-small reference set to catch visual distribution shift the output-level
-stats (detection count, confidence, class mix) can't see on their own.
-That reference set is currently just 2 images, which is too small for a
-reliable drift/no-drift signal — see `CLAUDE.md` for details.
-
-### Regression
-
-The regression adapter runs as a separate Compose profile:
-
-```bash
-make setup  # also trains models/diabetes/model.pkl (gitignored, not committed)
-docker compose --profile regression up --build
-```
-
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"age":0.038,"sex":0.05,"bmi":0.062,"bp":0.022,"s1":-0.044,"s2":-0.035,"s3":-0.043,"s4":-0.003,"s5":0.02,"s6":-0.018}'
-```
-
-```json
-{ "prediction": 142.5, "uncertainty": 12.3 }
-```
-
-## Project Structure
+### Project structure
 
 ```text
 veille/
@@ -132,18 +42,18 @@ veille/
 │   ├── model.py             # Tabular model singleton
 │   ├── config.py            # Shared model config loader (models/<name>/config.yaml)
 │   ├── db.py                # Shared connection pool + tabular query helpers
-│   ├── schemas.py           # Tabular Pydantic request/response models
+│   ├── schemas.py           # Tabular feature validation and response schema
 │   ├── regression_main.py   # Regression FastAPI app — /predict, /health, /metrics
 │   ├── regression_model.py  # Regression model singleton
 │   ├── regression_db.py     # Regression query helpers + reference-set seeding
-│   ├── regression_schemas.py # Regression Pydantic request/response models
+│   ├── regression_schemas.py # Regression feature validation and response schema
 │   ├── vision_main.py       # Vision FastAPI app — /predict (multipart), /health, /metrics
 │   ├── vision_model.py      # YOLOv8n inference wrapper (lazy ultralytics import)
 │   └── vision_db.py         # Vision query helpers + reference-set seeding
 ├── drift/
 │   ├── detector.py          # Tabular drift — KS + chi-squared checks
 │   ├── regression_detector.py # Regression drift — KS on predictions
-│   └── vision_detector.py   # Vision drift — detection count/confidence/class-mix
+│   └── vision_detector.py   # Vision drift — detection count, confidence, class mix, embeddings
 ├── grafana/
 │   └── provisioning/        # Datasource + three dashboards' JSON (provisioned as code)
 ├── model/
@@ -173,30 +83,128 @@ veille/
 ├── requirements.txt
 ├── requirements-drift.txt
 ├── requirements-vision.txt
+├── requirements-dev.txt
 └── requirements-vision-drift.txt
 ```
 
-## Configuration
+## Getting started
 
-All variables are read from `.env` (gitignored). Copy `.env.example` to get started — the defaults work out of the box for local development.
+### Prerequisites
 
-| Variable                      | Service                                                                                               | Default                         | Description                                                                |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------- | -------------------------------------------------------------------------- |
-| `COMPOSE_PROFILES`            | docker compose (client-side)                                                                          | `tabular`                       | Which adapter to run: `tabular` (default), `vision`, or `regression`       |
-| `ACTIVE_MODEL`                | app(-vision/-regression), drift(-vision/-regression)                                                  | `iris` / `yolov8n` / `diabetes` | Which `models/<name>/` package to load (default depends on active profile) |
-| `POSTGRES_DB`                 | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres database name; also used to build `POSTGRES_DSN`                  |
-| `POSTGRES_USER`               | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres role; also used to build `POSTGRES_DSN`                           |
-| `POSTGRES_PASSWORD`           | postgres, grafana(-tabular/-vision/-regression), app(-vision/-regression), drift(-vision/-regression) | `veille`                        | Postgres password; also used to build `POSTGRES_DSN`                       |
-| `DRIFT_WINDOW`                | drift                                                                                                 | `100`                           | Number of recent predictions compared against the reference                |
-| `DRIFT_INTERVAL_SECONDS`      | drift                                                                                                 | `300`                           | Drift job run interval (seconds)                                           |
-| `DRIFT_KS_THRESHOLD`          | drift                                                                                                 | `0.3`                           | KS statistic above which a feature drift alert is written                  |
-| `DRIFT_CHI_PVALUE`            | drift                                                                                                 | `0.05`                          | Chi-squared p-value below which a prediction drift alert is written        |
-| `ALERT_COOLDOWN_SECONDS`      | drift                                                                                                 | `1800`                          | Minimum time between repeat alert writes for the same breach               |
-| `DRIFT_SCORES_RETENTION_DAYS` | drift                                                                                                 | `30`                            | How long `drift_scores` rows are kept before being pruned                  |
+- [Docker](https://docs.docker.com/get-docker/) with the Compose plugin.
+- GNU Make and Python 3.14 for local setup and model training.
 
-## Adding a new model
+Run these commands from the repository root. `make setup` creates or clears `.venv`, installs `requirements.txt`, and trains both the Iris classifier and the diabetes regressor.
 
-Any scikit-learn-compatible classifier can be swapped in without touching the serving/logging/drift/dashboard layers:
+```bash
+make setup
+cp .env.example .env
+docker compose up --build
+```
+
+The copied environment file selects the `tabular` profile. To switch adapters, run `docker compose down` with the current profile configured, then edit `COMPOSE_PROFILES` in `.env` to select `vision` or `regression` and run `docker compose up --build` again. Select one profile at a time because the API and Grafana host ports are shared.
+
+| Service    | Address                 | Notes                   |
+| ---------- | ----------------------- | ----------------------- |
+| FastAPI    | <http://localhost:8000> | Swagger UI at `/docs`   |
+| Grafana    | <http://localhost:3000> | Anonymous viewer access |
+| PostgreSQL | `localhost:5432`        | Bound to loopback       |
+
+Connect to PostgreSQL using the database and role configured in the container.
+
+```bash
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+The tabular app seeds the Iris reference distribution at startup when the reference table is empty.
+
+### Local development
+
+After `make setup`, run the classification API directly. The app skips database logging when `POSTGRES_DSN` is unset.
+
+```bash
+.venv/bin/uvicorn app.main:app --reload
+```
+
+### Deploying
+
+Deploy manually after running `make setup`. The script requires SSH and rsync access to a host running Docker Compose.
+
+```bash
+./deploy.sh user@host
+```
+
+The optional second argument sets the remote checkout path. The script syncs the repo, creates a remote `.env` from `.env.example` when needed, builds and starts the remote Compose stack, and reapplies the database schema. Set the profile and credentials in the remote environment file. CI runs Trunk linting and pytest, builds and smoke-tests Docker images, and publishes images to GHCR on pushes to `main`.
+
+## Usage
+
+Each adapter exposes `GET /health`, `GET /metrics`, and `POST /predict`.
+
+### Prediction
+
+With the tabular profile running, send the Iris feature values as JSON.
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"sepal_length":5.1,"sepal_width":3.5,"petal_length":1.4,"petal_width":0.2}'
+```
+
+Example response shape with illustrative values.
+
+```json
+{ "prediction": 0, "class_name": "setosa", "confidence": 1.0 }
+```
+
+### Triggering drift
+
+Run the two phases sequentially against the tabular API. The delay keeps the simulator below the API's per-client rate limit.
+
+```bash
+# Normal traffic — drawn from the real Iris distribution
+.venv/bin/python scripts/simulate_traffic.py --phase normal --delay 2500
+
+# Shifted traffic — petal features scaled ×3, causing distribution shift
+.venv/bin/python scripts/simulate_traffic.py --phase shifted --delay 2500
+```
+
+After the shifted phase, allow one drift job interval (five minutes in Compose). Check **Feature Drift Scores** and **Active Alerts** in Grafana. Widen the time range to **Last 24h** if the panels show "No data".
+
+Use `--continuous` and `--rate` to send traffic indefinitely at a configurable rate. Stop it with Ctrl+C.
+
+```bash
+.venv/bin/python scripts/simulate_traffic.py --phase normal --continuous --rate 0.4
+```
+
+### Object detection
+
+With the `vision` profile running, upload an image as multipart form data.
+
+```bash
+curl -X POST http://localhost:8000/predict -F "file=@path/to/image.jpg"
+```
+
+Each request stores a whole-image embedding from a pretrained `torchvision` ResNet18 with its classification head removed. The drift job compares recent embeddings with a reference set to detect visual shifts beyond changes in detection count, confidence, and class mix. The two bundled reference images provide a limited drift signal. See [CLAUDE.md](CLAUDE.md) for details.
+
+### Regression
+
+With the `regression` profile running, send the diabetes feature values as JSON. The response contains a prediction and an uncertainty estimate.
+
+```bash
+curl -X POST http://localhost:8000/predict \
+  -H "Content-Type: application/json" \
+  -d '{"age":0.038,"sex":0.05,"bmi":0.062,"bp":0.022,"s1":-0.044,"s2":-0.035,"s3":-0.043,"s4":-0.003,"s5":0.02,"s6":-0.018}'
+```
+
+Example response shape with illustrative values.
+
+```json
+{ "prediction": 142.5, "uncertainty": 12.3 }
+```
+
+### Adding a new model
+
+The classification adapter accepts scikit-learn-compatible classifiers that expose `predict` and `predict_proba`.
 
 1. Create `models/<name>/config.yaml`:
    ```yaml
@@ -208,50 +216,43 @@ Any scikit-learn-compatible classifier can be swapped in without touching the se
 3. Set `ACTIVE_MODEL=<name>` in `.env`.
 4. Restart the stack (`docker compose up --build`).
 
-Note: the reference distribution auto-seed (used by drift detection) only has a built-in dataset for the `iris` model; a new model starts with an empty `reference_samples` table until you seed it yourself.
+Automatic reference seeding uses the built-in Iris dataset. For a custom classifier, seed `reference_samples` with a matching reference distribution before relying on drift detection.
 
-## Local Development
+## Configuration
 
-To run the API without Docker:
+Compose reads profile, model, and database settings from the environment, including the local `.env` file. Compose builds `POSTGRES_DSN` for the API and drift services from the database settings.
+
+| Variable            | Purpose                                                                          |
+| ------------------- | -------------------------------------------------------------------------------- |
+| `COMPOSE_PROFILES`  | Selects the adapter services                                                     |
+| `ACTIVE_MODEL`      | Selects a model package under `models/`                                          |
+| `POSTGRES_DB`       | PostgreSQL database name                                                         |
+| `POSTGRES_USER`     | PostgreSQL role                                                                  |
+| `POSTGRES_PASSWORD` | PostgreSQL password                                                              |
+| `POSTGRES_DSN`      | Database connection string used by the API, drift workers, and integration tests |
+
+The drift workers read these variables from their process environment. To change them in Compose, edit the relevant drift service's environment in `docker-compose.yml`.
+
+| Variable                      | Purpose                                                |
+| ----------------------------- | ------------------------------------------------------ |
+| `DRIFT_WINDOW`                | Recent sample window for drift checks                  |
+| `DRIFT_INTERVAL_SECONDS`      | Interval between drift checks                          |
+| `DRIFT_KS_THRESHOLD`          | Kolmogorov–Smirnov statistic threshold                 |
+| `DRIFT_CHI_PVALUE`            | Chi-squared p-value threshold where applicable         |
+| `ALERT_COOLDOWN_SECONDS`      | Minimum time between repeat alerts for the same breach |
+| `DRIFT_SCORES_RETENTION_DAYS` | Retention period for drift scores                      |
+
+## Testing
+
+After `make setup`, install the test dependencies and run pytest.
 
 ```bash
-uvicorn app.main:app --reload
+.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pytest tests/ -v --tb=short
 ```
 
-Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for quick iteration on the model or API layer.
-
-## Roadmap
-
-**Done:**
-
-- [x] Object detection adapter (real pretrained detector, proving the platform generalizes beyond tabular data)
-- [x] Tabular classification adapter (any scikit-learn-style model, configurable feature set, not just Iris)
-- [x] Tabular regression adapter (third task-type adapter, proving the architecture generalizes)
-- [x] Pin the Grafana image tag
-- [x] Chi-squared score panel in Grafana
-- [x] Confidence score panel in Grafana
-- [x] Alert deduplication cooldown
-- [x] Remove `sys.path` hack in `drift/detector.py`
-- [x] `make setup` target for onboarding
-- [x] Unit test suite (pytest — schemas, model, API, drift logic)
-- [x] Integration tests for drift logic (real Postgres, see `tests/test_drift_integration.py`)
-- [x] Basic CI (GitHub Actions)
-- [x] Grafana datasource credentials via env vars
-- [x] Continuous traffic mode (`--continuous` flag on the simulator)
-- [x] Separate drift Dockerfile
-- [x] Deploy automation script (`deploy.sh`)
-- [x] Prometheus `/metrics` endpoint (instrumentation only — no Prometheus server)
-- [x] Index on `detections.request_id`
-- [x] Idempotent schema re-apply on every deploy
-- [x] Rate limiting on the object detection `/predict` endpoint
-- [x] Startup validation that `ACTIVE_MODEL`'s `task_type` matches the running adapter
-- [x] Split Grafana into profile-gated services (no more empty dashboard for the inactive profile)
-- [x] Embeddings-based drift detection for the object detection adapter
-
-**Next steps:**
-
-See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
+The unit tests cover request validation, models, APIs, and drift logic. For the drift integration tests, start PostgreSQL with `docker compose up -d postgres`, apply `sql/init.sql` to the test database, and export its connection string as `POSTGRES_DSN` before running pytest. CI provisions and initializes PostgreSQL for this suite.
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the MIT License. See [LICENSE](LICENSE) for details.
