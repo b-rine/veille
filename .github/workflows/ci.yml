@@ -41,7 +41,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           cache: pip
 
       - name: Install dependencies
@@ -70,7 +70,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           cache: pip
 
       - name: Train model
@@ -110,7 +110,7 @@ jobs:
 
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.14"
           cache: pip
 
       - name: Train model
@@ -124,22 +124,3 @@ jobs:
           docker compose --profile tabular build
           docker push ghcr.io/b-rine/veille:latest
           docker push ghcr.io/b-rine/veille-drift:latest
-
-  deploy:
-    name: Deploy
-    runs-on: ubuntu-latest
-    if: github.event_name == 'push'
-    needs: push-image
-    steps:
-      - name: Deploy to Oracle VM
-        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
-        with:
-          host: ${{ secrets.ORACLE_HOST }}
-          username: ${{ secrets.ORACLE_SSH_USER }}
-          key: ${{ secrets.ORACLE_SSH_KEY }}
-          script: |
-            cd ~/veille
-            git pull
-            docker compose --profile tabular pull
-            docker compose --profile tabular up -d --no-build
-            docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/init.sql

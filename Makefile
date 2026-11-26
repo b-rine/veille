@@ -1,6 +1,9 @@
 .PHONY: setup
 
+PYTHON ?= python3.14
+
 setup:
-	python3 -m venv .venv
+	$(PYTHON) -m venv --clear .venv
 	.venv/bin/pip install -r requirements.txt
 	.venv/bin/python model/train.py
+	.venv/bin/python model/train_regression.py

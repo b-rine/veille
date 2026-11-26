@@ -27,13 +27,13 @@ Three adapters implement this pipeline today: **tabular classification** (any sc
 ## Prerequisites
 
 - [Docker](https://docs.docker.com/get-docker/) ≥ 24 with the Compose plugin
-- Python 3.11+ (to train the model or run the simulator outside Docker)
+- Python 3.14 (to train the model or run the simulator outside Docker)
 
 ## Getting Started
 
 ```bash
-# 1. Set up the Python environment and train the model
-make setup                     # or: python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python model/train.py
+# 1. Set up the Python environment (Python 3.14) and train both models
+make setup                     # or: python3.14 -m venv --clear .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python model/train.py && .venv/bin/python model/train_regression.py
 
 # 2. Configure environment
 cp .env.example .env           # defaults are fine for local development
@@ -109,7 +109,7 @@ reliable drift/no-drift signal — see `CLAUDE.md` for details.
 The regression adapter runs as a separate Compose profile:
 
 ```bash
-python model/train_regression.py  # trains models/diabetes/model.pkl (gitignored, not committed)
+make setup  # also trains models/diabetes/model.pkl (gitignored, not committed)
 docker compose --profile regression up --build
 ```
 
@@ -249,8 +249,6 @@ Without `POSTGRES_DSN` set, the app skips DB logging entirely — useful for qui
 - [x] Embeddings-based drift detection for the object detection adapter
 
 **Next steps:**
-
-- [ ] Configure the Oracle VM deploy secrets — CI's `deploy` job is wired up but currently fails immediately (no live host configured yet)
 
 See `CLAUDE.md`'s "Next steps" section for the full, more detailed list.
 
