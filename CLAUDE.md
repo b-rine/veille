@@ -165,8 +165,20 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > breaks, Grafana panels go blank — and `/health` keeps reporting green the
 > whole time, so nothing looks wrong from the outside.
 >
-> **Before this reaches a host with an existing `postgres_data` volume, wipe
-> it** so `sql/init.sql` re-runs against a fresh, empty database:
+> **Before this reaches a host with an existing `postgres_data` volume, check
+> its schema first.** Only a volume with the _old_ schema needs wiping:
+>
+> ```bash
+> ssh <host> "cd ~/veille && docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"\\d predictions\"'"
+> ```
+>
+> This reads the user and database from the container, as `deploy.sh` does.
+> If it lists a `features` (`jsonb`) column, the volume already has the new
+> schema: deploy as usual and **don't** wipe it, because wiping deletes all of
+> its data. Wipe only when the command succeeds and `features` is absent. If
+> it errors, the schema is unknown, so fix the check first. To wipe, so that
+> `sql/init.sql` re-runs against a fresh, empty database (this deletes that
+> host's data):
 >
 > ```bash
 > ssh <host> "cd ~/veille && docker compose down -v"
