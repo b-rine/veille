@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:15-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: veille
           POSTGRES_PASSWORD: veille
@@ -51,7 +51,7 @@ jobs:
         run: sudo apt-get install -y postgresql-client
 
       - name: Seed database schema
-        run: psql $POSTGRES_DSN -f sql/init.sql
+        run: psql $POSTGRES_DSN -v ON_ERROR_STOP=1 -f sql/init.sql
 
       - name: Train model
         run: python model/train.py

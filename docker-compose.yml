@@ -1,13 +1,13 @@
 services:
   postgres:
-    image: postgres:15-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-veille}
       POSTGRES_USER: ${POSTGRES_USER:-veille}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
     volumes:
       - ./sql/init.sql:/docker-entrypoint-initdb.d/init.sql
-      - postgres_data:/var/lib/postgresql/data
+      - postgres19_data:/var/lib/postgresql
     ports:
       - 127.0.0.1:5432:5432
     healthcheck:
@@ -168,4 +168,6 @@ services:
       - postgres
 
 volumes:
+  # Postgres 15 volume kept for migration and rollback.
   postgres_data:
+  postgres19_data:
