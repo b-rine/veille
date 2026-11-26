@@ -169,13 +169,16 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > its schema first.** Only a volume with the _old_ schema needs wiping:
 >
 > ```bash
-> ssh <host> "cd ~/veille && docker compose exec -T postgres psql -U veille -d veille -c '\d predictions'"
+> ssh <host> "cd ~/veille && docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -c \"\\d predictions\"'"
 > ```
 >
-> If that lists a `features` (`jsonb`) column, the volume already has the new
+> This reads the user and database from the container, as `deploy.sh` does.
+> If it lists a `features` (`jsonb`) column, the volume already has the new
 > schema: deploy as usual and **don't** wipe it, because wiping deletes all of
-> its data. If `features` is missing, wipe the volume so `sql/init.sql`
-> re-runs against a fresh, empty database (this deletes that host's data):
+> its data. Wipe only when the command succeeds and `features` is absent. If
+> it errors, the schema is unknown, so fix the check first. To wipe, so that
+> `sql/init.sql` re-runs against a fresh, empty database (this deletes that
+> host's data):
 >
 > ```bash
 > ssh <host> "cd ~/veille && docker compose down -v"
