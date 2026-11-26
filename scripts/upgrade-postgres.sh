@@ -43,9 +43,11 @@ def name(key, required=True):
             sys.exit(f"volume {key!r} is not declared")
         return c["name"] + "_" + key  # unmounted volumes are dropped from the model; the old one used the default name
     return v[key].get("name") or c["name"] + "_" + key
-mounts = [m.get("source") for m in pg.get("volumes", []) if m.get("type") == "volume"]
-if mounts != ["postgres19_data"]:
-    sys.exit(f"postgres must mount only postgres19_data, found {mounts}")
+mounts = [(m.get("source"), m.get("target")) for m in pg.get("volumes", []) if m.get("type") == "volume"]
+if mounts != [("postgres19_data", "/var/lib/postgresql")]:
+    sys.exit(f"postgres must mount only postgres19_data at /var/lib/postgresql, found {mounts}")
+if env.get("PGDATA") or any(m.get("target", "").startswith("/var/lib/postgresql/") for m in pg.get("volumes", [])):
+    sys.exit("postgres must use the image default PGDATA with no mounts under /var/lib/postgresql")
 pw = env.get("POSTGRES_PASSWORD")
 if not pw:
     sys.exit("POSTGRES_PASSWORD is not set for the postgres service")
