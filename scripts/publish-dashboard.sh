@@ -16,14 +16,15 @@ curl_container=(
 )
 base=http://grafana-tabular:3000
 
-deadline=$((SECONDS + 300))
+# A fresh grafana_data volume runs disk-bound migrations: about 4 minutes at 0.1 CPU here.
+deadline=$((SECONDS + 1200))
 while :; do
   if status=$("${curl_container[@]}" --max-time 5 --output /dev/null \
     --write-out '%{http_code}' "$base/api/health" 2>/dev/null) && [[ $status == 200 ]]; then
     break
   fi
   if (( SECONDS >= deadline )); then
-    echo "Grafana did not become healthy within five minutes" >&2
+    echo "Grafana did not become healthy within 20 minutes" >&2
     exit 1
   fi
   sleep 2
