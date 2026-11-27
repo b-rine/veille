@@ -12,6 +12,8 @@ if [[ ${1:-} == --prebuilt-arm64 ]]; then
     exit 1
   fi
   prod=true
+  budget=${VEILLE_CPU_BUDGET:-0.5}
+  [[ $budget =~ ^[0-9]+(\.[0-9]+)?$ ]] || { echo "VEILLE_CPU_BUDGET must be a number" >&2; exit 1; }
   prefix="VEILLE_IMAGE_TAG=$TAG "
   shift
 fi
@@ -53,27 +55,7 @@ if $prod; then
     exit 1
   fi
   echo "==> Checking production Compose configuration"
-  remote "set -o pipefail && ${prefix}docker compose config --format json 2>/dev/null | python3 -I -c '
-import json
-import sys
-
-try:
-    services = json.load(sys.stdin)[\"services\"]
-except (ValueError, KeyError):
-    sys.exit(\"Could not resolve production Compose configuration\")
-for name in (\"gateway\", \"cloudflared\"):
-    if name not in services:
-        sys.exit(f\"Production Compose configuration requires {name}\")
-for name, service in services.items():
-    if service.get(\"ports\"):
-        sys.exit(f\"{name} has published ports\")
-    for limit in (\"mem_limit\", \"cpus\"):
-        if not service.get(limit):
-            sys.exit(f\"{name} requires {limit}\")
-grafana = services.get(\"grafana-tabular\", {}).get(\"environment\", {})
-if grafana.get(\"GF_AUTH_ANONYMOUS_ENABLED\") != \"false\":
-    sys.exit(\"grafana-tabular requires GF_AUTH_ANONYMOUS_ENABLED=false\")
-'"
+  remote "set -o pipefail && ${prefix}docker compose config --format json 2>/dev/null | python3 -I scripts/check-production-model.py $budget"
 else
   remote '([ -f .env ] || cp .env.example .env)'
 fi
@@ -127,15 +109,7 @@ remote "${prefix}bash scripts/set-grafana-db-password.sh$required"
 echo "==> Starting stack"
 if $prod; then
   remote "${prefix}docker compose up -d --no-build"
-  remote "bash -s -- $TAG" <<'REMOTE_SCRIPT'
-set -euo pipefail
-umask 077
-temp=$(mktemp .env.XXXXXX)
-trap 'rm -f "$temp"' EXIT
-sed '/^VEILLE_IMAGE_TAG=/d' .env > "$temp"
-printf 'VEILLE_IMAGE_TAG=%s\n' "$1" >> "$temp"
-mv "$temp" .env
-REMOTE_SCRIPT
+  remote "bash scripts/set-image-tag.sh $TAG"
   remote "${prefix}bash scripts/publish-dashboard.sh"
   remote "bash -s -- $TAG" <<'REMOTE_SCRIPT'
 set -euo pipefail

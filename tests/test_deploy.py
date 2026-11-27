@@ -9,7 +9,9 @@ PASSWORD = r"""a "$b" \c'd"""
 DOTENV_PASSWORD = r"""'a "$b" \c\'d'"""
 PSQL_PASSWORD = r"""a "$b" \\c\'d"""
 
-DEPLOY = Path(__file__).resolve().parents[1] / "deploy.sh"
+ROOT = Path(__file__).resolve().parents[1]
+DEPLOY = ROOT / "deploy.sh"
+SAFE = "0123456789abcdef0123456789abcdef"
 
 
 @pytest.fixture
@@ -18,6 +20,7 @@ def deploy_environment(tmp_path):
     models.mkdir(parents=True)
     (models / "model.pkl").touch()
     (tmp_path / ".env").touch()
+    (tmp_path / "scripts").symlink_to(ROOT / "scripts")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     scripts = {
@@ -46,19 +49,21 @@ esac""",
         path.chmod(0o755)
     log = tmp_path / "commands"
     env = {**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}", "LOG": str(log)}
-    limits = {"mem_limit": "64m", "cpus": 0.1}
-    env["COMPOSE_MODEL"] = json.dumps(
-        {
-            "services": {
-                "gateway": limits,
-                "cloudflared": limits,
-                "grafana-tabular": {
-                    **limits,
-                    "environment": {"GF_AUTH_ANONYMOUS_ENABLED": "false"},
-                },
-            }
-        }
-    )
+    limits = {"mem_limit": "64m", "cpus": 0.05}
+    services = {
+        name: dict(limits)
+        for name in ("app", "drift", "simulator", "cloudflared", "gateway")
+    }
+    services["postgres"] = {**limits, "environment": {"POSTGRES_PASSWORD": SAFE}}
+    services["grafana-tabular"] = {
+        **limits,
+        "environment": {
+            "GF_AUTH_ANONYMOUS_ENABLED": "false",
+            "GRAFANA_DB_PASSWORD": SAFE,
+            "GF_SECURITY_ADMIN_PASSWORD": SAFE,
+        },
+    }
+    env["COMPOSE_MODEL"] = json.dumps({"services": services})
     return tmp_path, log, env
 
 
@@ -125,7 +130,7 @@ def test_deploy_command_order(deploy_environment, prod):
                 assert "VEILLE_IMAGE_TAG=a1b2c3d" in line
         stack = next(i for i, line in enumerate(commands) if "up -d --no-build" in line)
         persist = next(
-            i for i, line in enumerate(commands) if "mv " in line and ".env" in line
+            i for i, line in enumerate(commands) if "set-image-tag.sh a1b2c3d" in line
         )
         publish = next(
             i for i, line in enumerate(commands) if "publish-dashboard" in line
@@ -169,6 +174,9 @@ def test_dirty_prod_checkout_stops_before_sync(deploy_environment):
         ("missing-memory", "mem_limit"),
         ("missing-cpu", "cpus"),
         ("anonymous-grafana", "GF_AUTH_ANONYMOUS_ENABLED"),
+        ("missing-simulator", "simulator"),
+        ("over-budget", "CPU budget"),
+        ("unsafe-password", "GRAFANA_DB_PASSWORD"),
     ],
 )
 def test_prod_preflight_failure_stops_deploy(deploy_environment, failure, reason):
@@ -186,6 +194,10 @@ def test_prod_preflight_failure_stops_deploy(deploy_environment, failure, reason
         del services["gateway"]["mem_limit"]
     elif failure == "missing-cpu":
         del services["gateway"]["cpus"]
+    elif failure == "over-budget":
+        services["app"]["cpus"] = 1
+    elif failure == "unsafe-password":
+        services["grafana-tabular"]["environment"]["GRAFANA_DB_PASSWORD"] = "a$b"
     else:
         services["grafana-tabular"]["environment"]["GF_AUTH_ANONYMOUS_ENABLED"] = "true"
     env["COMPOSE_MODEL"] = json.dumps(model)
@@ -329,3 +341,35 @@ else:
             "wrong-token": ["GET", "GET", "DELETE", "POST"],
         }[state]
     )
+
+
+def test_set_image_tag_handles_env_without_final_newline(tmp_path):
+    (tmp_path / ".env").write_text(
+        f"VEILLE_IMAGE_TAG=0000000\nGRAFANA_PUBLIC_TOKEN={SAFE}"
+    )
+    subprocess.run(
+        ["bash", ROOT / "scripts/set-image-tag.sh", "a1b2c3d"], cwd=tmp_path, check=True
+    )
+    lines = (tmp_path / ".env").read_text().splitlines()
+    assert lines == [f"GRAFANA_PUBLIC_TOKEN={SAFE}", "VEILLE_IMAGE_TAG=a1b2c3d"]
+    assert oct((tmp_path / ".env").stat().st_mode & 0o777) == "0o600"
+
+
+def test_set_image_tag_rejects_bad_tag(tmp_path):
+    (tmp_path / ".env").write_text("A=1\n")
+    result = subprocess.run(
+        ["bash", ROOT / "scripts/set-image-tag.sh", "x; rm -rf ~"], cwd=tmp_path
+    )
+    assert result.returncode != 0
+    assert (tmp_path / ".env").read_text() == "A=1\n"
+
+
+def test_production_model_check_accepts_budgeted_model(deploy_environment):
+    _, _, env = deploy_environment
+    result = subprocess.run(
+        ["python3", "-I", ROOT / "scripts/check-production-model.py"],
+        input=env["COMPOSE_MODEL"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
