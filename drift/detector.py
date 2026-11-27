@@ -56,6 +56,15 @@ def check_drift():
     if not recent:
         print(json.dumps({"event": "skip", "reason": "no predictions yet"}), flush=True)
         return
+    # Small windows make KS and chi-squared fire on noise, e.g. right after a restart.
+    if len(recent) < DRIFT_WINDOW:
+        print(
+            json.dumps(
+                {"event": "skip", "reason": "window not full", "window": len(recent)}
+            ),
+            flush=True,
+        )
+        return
 
     reference = fetch_reference_samples()
     config = get_config()

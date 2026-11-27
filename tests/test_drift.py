@@ -56,6 +56,15 @@ def test_skip_on_empty_predictions():
         mock_alert.assert_not_called()
 
 
+def test_skip_until_window_is_full():
+    recent = _make_recent([0, 1, 2] * 3, feature_scale=3.0)
+    with _patched(recent) as (mock_alert, _):
+        with patch("drift.detector.insert_drift_scores") as mock_scores:
+            check_drift()
+    mock_alert.assert_not_called()
+    mock_scores.assert_not_called()
+
+
 def test_no_prediction_drift_uniform():
     recent = _make_recent([0, 1, 2] * 33 + [0])
     with _patched(recent) as (mock_alert, _mock_touch):

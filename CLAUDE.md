@@ -190,7 +190,9 @@ The `tabular,demo` profiles run a cycle of 20 minutes normal and 10 minutes
 shifted at 0.4 requests per second. Normal cycle traffic rotates through Iris
 classes. Run a local cycle with
 `python -m scripts.simulate_traffic --cycle normal=20m,shifted=10m --rate 0.4`.
-The tabular detector scores every 60 seconds with a 600-second alert cooldown.
+The tabular detector scores every 60 seconds with a 600-second alert cooldown,
+and skips scoring until the window holds `DRIFT_WINDOW` predictions, because a
+few rows after a restart would otherwise trip the KS tests on noise.
 Its independent cleanup job deletes expired predictions and simulator phases,
 with 24-hour retention by default. Grafana shows the current phase and filters
 recent alerts to the view's time range. The **Traffic phase** state timeline
