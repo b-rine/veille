@@ -230,6 +230,9 @@ Run these steps only after owner approval.
    `GRAFANA_DB_PASSWORD` to separate hex strings generated on the VM with
    `openssl rand -hex 32`. Generate `GRAFANA_PUBLIC_TOKEN` with
    `openssl rand -hex 16`. Keep the passwords out of terminal output.
+   Use URL-safe database and admin passwords because service DSNs interpolate
+   credentials into URIs. The helpers read Compose's resolved values, so
+   `.env` quoting only needs to follow Compose's rules.
    The deploy script writes `VEILLE_IMAGE_TAG` after the stack starts.
 
 4. The owner writes the tunnel token to `~/veille/secrets/tunnel_token`.
