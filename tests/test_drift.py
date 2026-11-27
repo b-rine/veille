@@ -169,6 +169,18 @@ def test_main_fails_fast_on_bad_config():
         mock_init_pool.assert_not_called()
 
 
+@pytest.mark.parametrize("hours", [0, -1])
+def test_main_rejects_nonpositive_retention(monkeypatch, hours):
+    monkeypatch.setattr(detector, "PREDICTIONS_RETENTION_HOURS", hours)
+    with (
+        patch("drift.detector.get_config"),
+        patch("drift.detector.init_pool") as mock_init_pool,
+    ):
+        with pytest.raises(SystemExit):
+            detector.main()
+        mock_init_pool.assert_not_called()
+
+
 @pytest.mark.parametrize("scoring_error", [None, RuntimeError("scoring failed")])
 def test_cleanup_has_its_own_scheduled_job(monkeypatch, scoring_error):
     from unittest.mock import Mock

@@ -124,6 +124,10 @@ def main():
     # inside check_drift(), where APScheduler's default executor swallows
     # exceptions and just logs them instead of crashing the process.
     get_config()
+    if PREDICTIONS_RETENTION_HOURS <= 0:
+        raise SystemExit(
+            "PREDICTIONS_RETENTION_HOURS must be a positive number of hours"
+        )
     init_pool()
     print(
         json.dumps(
