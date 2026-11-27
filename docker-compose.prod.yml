@@ -12,6 +12,8 @@ services:
     ports: !reset []
     mem_limit: 384m
     cpus: 0.15
+    healthcheck:
+      start_period: 600s
 
   app:
     <<: *runtime

@@ -19,6 +19,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      # First-run initdb listens only on the socket, so the TCP probe fails until it finishes.
+      start_period: 180s
 
   app:
     profiles: [tabular]
