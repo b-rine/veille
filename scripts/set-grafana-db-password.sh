@@ -1,28 +1,39 @@
 #!/usr/bin/env bash
+set +x
 set -euo pipefail
 
-if [[ ! -v GRAFANA_DB_PASSWORD && -f .env ]]; then
-  GRAFANA_DB_PASSWORD=$(sed -n 's/^GRAFANA_DB_PASSWORD=//p' .env | tail -n 1)
-fi
+if ! password_sql=$(docker compose config --format json 2>/dev/null | python3 -I -c '
+import json
+import sys
 
-if [[ -z ${GRAFANA_DB_PASSWORD:-} ]]; then
-  if [[ ${1:-} == --required ]]; then
-    echo "GRAFANA_DB_PASSWORD is required" >&2
-    exit 1
-  fi
-  echo "GRAFANA_DB_PASSWORD is unset; skipping Grafana role login setup."
-  exit 0
-fi
-
-if [[ $GRAFANA_DB_PASSWORD == *$'\n'* || $GRAFANA_DB_PASSWORD == *$'\r'* ]]; then
-  echo "GRAFANA_DB_PASSWORD must be a single line" >&2
+try:
+    services = json.load(sys.stdin)["services"]
+except (ValueError, KeyError):
+    sys.exit(1)
+env = services.get("grafana-tabular", {}).get("environment", {})
+password = env.get("GRAFANA_DB_PASSWORD")
+if env.get("GRAFANA_DB_USER") != "veille_grafana" or not password:
+    sys.exit(0)
+if "\n" in password or "\r" in password:
+    sys.exit("GRAFANA_DB_PASSWORD must be a single line")
+password = password.replace("\\", "\\\\").replace("\x27", "\\" + "\x27")
+print("\\set pw " + "\x27" + password + "\x27")
+'); then
+  echo "Could not read Grafana database credentials from Compose." >&2
   exit 1
 fi
 
-password=${GRAFANA_DB_PASSWORD//\\/\\\\}
-password=${password//\'/\\\'}
+if [[ -z $password_sql ]]; then
+  if [[ ${1:-} == --required ]]; then
+    echo "Grafana role setup requires GRAFANA_DB_USER=veille_grafana and GRAFANA_DB_PASSWORD." >&2
+    exit 1
+  fi
+  echo "Grafana role credentials are unset or use a different user; skipping login setup."
+  exit 0
+fi
+
 {
-  printf "\\\\set pw '%s'\n" "$password"
+  printf '%s\n' "$password_sql"
   printf "ALTER ROLE veille_grafana LOGIN PASSWORD :'pw';\n"
 } | docker compose exec -T postgres sh -c \
   'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'

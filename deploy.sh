@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set +x
 # Usage: ./deploy.sh [--prebuilt-arm64] <user@host> [remote-path]
 set -euo pipefail
 
@@ -46,7 +47,36 @@ rsync -az --delete \
   ./ "$REMOTE:$REMOTE_PATH/"
 
 echo "==> Ensuring .env exists on remote"
-remote '([ -f .env ] || cp .env.example .env)'
+if $prod; then
+  if ! remote 'test -f .env'; then
+    echo "Production deploy requires an existing remote .env." >&2
+    exit 1
+  fi
+  echo "==> Checking production Compose configuration"
+  remote "set -o pipefail && ${prefix}docker compose config --format json 2>/dev/null | python3 -I -c '
+import json
+import sys
+
+try:
+    services = json.load(sys.stdin)[\"services\"]
+except (ValueError, KeyError):
+    sys.exit(\"Could not resolve production Compose configuration\")
+for name in (\"gateway\", \"cloudflared\"):
+    if name not in services:
+        sys.exit(f\"Production Compose configuration requires {name}\")
+for name, service in services.items():
+    if service.get(\"ports\"):
+        sys.exit(f\"{name} has published ports\")
+    for limit in (\"mem_limit\", \"cpus\"):
+        if not service.get(limit):
+            sys.exit(f\"{name} requires {limit}\")
+grafana = services.get(\"grafana-tabular\", {}).get(\"environment\", {})
+if grafana.get(\"GF_AUTH_ANONYMOUS_ENABLED\") != \"false\":
+    sys.exit(\"grafana-tabular requires GF_AUTH_ANONYMOUS_ENABLED=false\")
+'"
+else
+  remote '([ -f .env ] || cp .env.example .env)'
+fi
 
 echo "==> Checking for a pending Postgres 19 migration"
 status=0
@@ -74,7 +104,7 @@ if $prod; then
   trap 'rm -f "$archive"' EXIT
   docker save "$app_image" "$drift_image" "$simulator_image" > "$archive"
   size=$(wc -c < "$archive")
-  free=$(remote "df -Pk . | awk 'NR == 2 {print \$4}'")
+  free=$(remote "root=\$(docker info --format '{{.DockerRootDir}}') && df -Pk -- \"\$root\" | awk 'NR == 2 {print \$4}'") || free=
   if [[ ! $free =~ ^[0-9]+$ ]] || ((free * 1024 < 2 * size + 5 * 1024 ** 3)); then
     echo "Remote needs twice the image tarball size plus 5 GiB of free space." >&2
     exit 1
