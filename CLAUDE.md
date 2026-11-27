@@ -237,7 +237,10 @@ Run these steps only after owner approval.
    a 0.5 CPU total (`VEILLE_CPU_BUDGET` overrides that budget for local
    emulated tests only). The helpers read Compose's resolved values, so `.env`
    quoting only needs to follow Compose's rules. The deploy script writes
-   `VEILLE_IMAGE_TAG` after the stack starts.
+   `VEILLE_IMAGE_TAG` after the stack starts, and always recreates the
+   gateway, because nginx renders its template only at startup. Deploys
+   aren't locked against each other: never run two at once against the same
+   host.
 
    `GF_ADMIN_PASSWORD` only seeds Grafana's admin on the first boot of the
    `grafana_data` volume. To rotate it later, change the stored password first

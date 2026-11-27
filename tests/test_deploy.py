@@ -129,6 +129,10 @@ def test_deploy_command_order(deploy_environment, prod):
             ):
                 assert "VEILLE_IMAGE_TAG=a1b2c3d" in line
         stack = next(i for i, line in enumerate(commands) if "up -d --no-build" in line)
+        recreate = next(
+            i for i, line in enumerate(commands) if "--force-recreate gateway" in line
+        )
+        assert stack < recreate
         persist = next(
             i for i, line in enumerate(commands) if "set-image-tag.sh a1b2c3d" in line
         )

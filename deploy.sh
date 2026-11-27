@@ -109,6 +109,8 @@ remote "${prefix}bash scripts/set-grafana-db-password.sh$required"
 echo "==> Starting stack"
 if $prod; then
   remote "${prefix}docker compose up -d --no-build"
+  # nginx renders its bind-mounted template only at startup.
+  remote "${prefix}docker compose up -d --no-build --force-recreate gateway"
   remote "bash scripts/set-image-tag.sh $TAG"
   remote "${prefix}bash scripts/publish-dashboard.sh"
   remote "bash -s -- $TAG" <<'REMOTE_SCRIPT'
