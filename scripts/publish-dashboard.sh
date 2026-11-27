@@ -30,7 +30,7 @@ token=${credentials##*$'\n'}
 grafana=$(docker compose ps -q grafana-tabular)
 project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "$grafana")
 curl_container=(
-  docker run --rm -i --cpus 0.05 --memory 64m --network "${project}_default"
+  docker run --rm -i --cpus 0.025 --memory 64m --network "${project}_default"
   curlimages/curl:8.22.0 --silent --show-error --fail
 )
 base=http://grafana-tabular:3000

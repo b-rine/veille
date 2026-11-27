@@ -18,6 +18,8 @@ REQUIRED = {
     "gateway",
 }
 # DSNs interpolate passwords into URIs, and Grafana re-expands `$` in provisioned secrets.
+# publish-dashboard.sh runs a one-off curl container beside the stack.
+PUBLISH_HELPER_CPUS = 0.025
 SAFE_SECRET = re.compile(r"[A-Za-z0-9._~-]+")
 
 
@@ -36,8 +38,11 @@ def check(model: dict, budget: float) -> str | None:
             if not service.get(limit):
                 return f"{name} requires {limit}"
         total += float(service["cpus"])
-    if total > budget + 1e-9:
-        return f"Services request {total:g} CPUs, over the {budget:g} CPU budget"
+    if total + PUBLISH_HELPER_CPUS > budget + 1e-9:
+        return (
+            f"Services request {total:g} CPUs plus {PUBLISH_HELPER_CPUS:g} for the "
+            f"publish helper, over the {budget:g} CPU budget"
+        )
     grafana = services["grafana-tabular"].get("environment") or {}
     if grafana.get("GF_AUTH_ANONYMOUS_ENABLED") != "false":
         return "grafana-tabular requires GF_AUTH_ANONYMOUS_ENABLED=false"

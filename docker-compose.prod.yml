@@ -30,7 +30,7 @@ services:
   drift:
     <<: *runtime
     mem_limit: 256m
-    cpus: 0.075
+    cpus: 0.05
     image: veille-local/drift:${VEILLE_IMAGE_TAG:?set VEILLE_IMAGE_TAG}
     build: !reset null
     pull_policy: never
