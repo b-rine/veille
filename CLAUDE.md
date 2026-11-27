@@ -230,10 +230,20 @@ Run these steps only after owner approval.
    `GRAFANA_DB_PASSWORD` to separate hex strings generated on the VM with
    `openssl rand -hex 32`. Generate `GRAFANA_PUBLIC_TOKEN` with
    `openssl rand -hex 16`. Keep the passwords out of terminal output.
-   Use URL-safe database and admin passwords because service DSNs interpolate
-   credentials into URIs. The helpers read Compose's resolved values, so
-   `.env` quoting only needs to follow Compose's rules.
-   The deploy script writes `VEILLE_IMAGE_TAG` after the stack starts.
+   The passwords must use only letters, digits and `. _ ~ -`: service DSNs
+   interpolate them into URIs, and Grafana re-expands `$` in provisioned
+   secrets. `scripts/check-production-model.py` enforces this before every
+   production deploy, along with all seven services, no published ports, and
+   a 0.5 CPU total (`VEILLE_CPU_BUDGET` overrides that budget for local
+   emulated tests only). The helpers read Compose's resolved values, so `.env`
+   quoting only needs to follow Compose's rules. The deploy script writes
+   `VEILLE_IMAGE_TAG` after the stack starts.
+
+   `GF_ADMIN_PASSWORD` only seeds Grafana's admin on the first boot of the
+   `grafana_data` volume. To rotate it later, change the stored password first
+   (`docker compose exec -T grafana-tabular grafana cli admin
+reset-admin-password --password-from-stdin`, piping in the new value), then update
+   `.env`, or the next deploy fails at the publish step.
 
 4. The owner writes the tunnel token to `~/veille/secrets/tunnel_token`.
    Set its owner and group to `65532:65532` and its mode to 0400 without
