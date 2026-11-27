@@ -184,6 +184,73 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
 > Deploy Postgres 19 to initialize a fresh database. With the old volume gone
 > and no migration marker, the check passes.
 
+### Production live demo on the Oracle VM
+
+The `tabular,demo` profiles run a cycle of 20 minutes normal and 10 minutes
+shifted at 0.4 requests per second. Normal cycle traffic rotates through Iris
+classes. Run a local cycle with
+`python -m scripts.simulate_traffic --cycle normal=20m,shifted=10m --rate 0.4`.
+The tabular detector scores every 60 seconds with a 600-second alert cooldown.
+Its independent cleanup job deletes expired predictions and simulator phases,
+with 24-hour retention by default. Grafana shows the current phase and filters
+recent alerts to the view's time range. The **Traffic phase** state timeline
+marks shifted phases everywhere. The PostgreSQL annotation also shades them,
+but only on the local dashboard: Grafana 13.3.1 returns only built-in Grafana
+annotations on externally shared dashboards.
+
+The shared dashboard runs saved panel queries and is served through nginx. Grafana
+uses `veille_grafana`, a SELECT-only role with a five-connection limit and
+five-second statement timeout. The production override disables anonymous
+Grafana access and publishes no host ports. Veille is capped at 0.5 CPU and
+about 1.9 GB of RAM. Prebuilt arm64 images keep builds off the shared VM and
+avoid depending on the private amd64-only GHCR images.
+
+Run these steps only after owner approval.
+
+1. Verify that `ubuntu@<vm-host>` is still within Oracle Always Free and
+   has at least 10 GB of free disk. Record the image tarball size and
+   visionnaire's baseline latency. For a first deployment, check that no
+   veille resources exist. Use the existing instance and boot volume.
+2. The owner creates a Cloudflare Tunnel named `veille` with
+   `veille.nguyenbrian.dev` pointing to `http://gateway:8080`.
+3. On the VM, create `~/veille/secrets` with mode 0700, owned by `ubuntu`.
+   Write `~/veille/.env` with mode 0600 and these lines.
+
+   ```dotenv
+   COMPOSE_FILE=docker-compose.yml:docker-compose.prod.yml
+   COMPOSE_PROFILES=tabular,demo
+   ```
+
+   Also set `POSTGRES_PASSWORD`, `GF_ADMIN_PASSWORD`, and
+   `GRAFANA_DB_PASSWORD` to separate hex strings generated on the VM with
+   `openssl rand -hex 32`. Generate `GRAFANA_PUBLIC_TOKEN` with
+   `openssl rand -hex 16`. Keep the passwords out of terminal output.
+   The deploy script writes `VEILLE_IMAGE_TAG` after the stack starts.
+
+4. The owner writes the tunnel token to `~/veille/secrets/tunnel_token`.
+   Set its owner and group to `65532:65532` and its mode to 0400 without
+   reading the token.
+5. From a clean checkout of merged `main`, run `make setup`, then run
+   `./deploy.sh --prebuilt-arm64 ubuntu@<vm-host>`. Check remote free
+   disk and visionnaire latency every 10 seconds through image loading, cold
+   start, and publishing. Abort and roll back if visionnaire fails twice in
+   a row, exceeds three seconds, or free disk drops below 5 GB.
+6. Verify that veille services are up and healthy, cloudflared reports
+   `Registered tunnel connection`, and `docker stats` is within the caps.
+   Check that visionnaire responds within twice its baseline latency. Verify
+   that `ss -ltn` still shows only ports 22 and 111. Open
+   <https://veille.nguyenbrian.dev/> and check that it redirects to the
+   shared dashboard, which shows phase data within one cycle. Check that
+   `/login` and `/api/ds/query` return 404.
+7. Roll back if verification fails or visionnaire degrades. Ask the owner to
+   disable the public hostname, then run `docker compose -p veille down` from
+   `~/veille` and remove the `veille-local/*` images. Keep both applications'
+   volumes and leave visionnaire running.
+
+On the VM, `docker compose config`, `docker inspect`, and
+`docker compose exec … env` can reveal database and Grafana passwords.
+Redact their output before sharing it. Keep `.env` and `secrets/` private.
+
 ### Upgrading an existing host to Postgres 19
 
 Postgres 19 cannot open a Postgres 15 data directory because the on-disk format
@@ -293,11 +360,12 @@ make setup
 ./deploy.sh root@<vm-ip>
 ```
 
-`deploy.sh` rsyncs the repo to the VM (excluding `.git`, `.venv`, `.env`),
+`deploy.sh` rsyncs the repo to the VM (excluding `.git`, `.venv`, `.env`, and `secrets/`),
 copies `.env.example` → `.env` on the remote only if `.env` doesn't already
 exist there (so redeploys never clobber remote-customized credentials), then
-checks for a pending Postgres migration before running
-`docker compose up --build -d` over SSH. Re-running it after a local
+checks for a pending Postgres migration, waits for Postgres, applies the schema,
+and configures the Grafana database login if a password is configured. It then
+runs `docker compose up --build -d` over SSH. Re-running it after a local
 change just syncs and restarts — safe to run repeatedly.
 
 Grafana will be at `http://<vm-ip>:3000`, the API at `http://<vm-ip>:8000`.

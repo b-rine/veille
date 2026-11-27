@@ -6,6 +6,8 @@ ML observability platform with prediction serving, structured logging, drift det
 
 _Veille_ means “watch” or “monitoring” in French. The project asks whether a model is still behaving as expected in production.
 
+The [Live demo](https://veille.nguyenbrian.dev/) will redirect to the shared Iris dashboard once deployed.
+
 ### Architecture
 
 ```text
@@ -136,7 +138,17 @@ Deploy manually after running `make setup`. The script requires SSH and rsync ac
 ./deploy.sh user@host
 ```
 
-The optional second argument sets the remote checkout path. The script syncs the repo, creates a remote `.env` from `.env.example` when needed, builds and starts the remote Compose stack, and reapplies the database schema. Set the profile and credentials in the remote environment file. CI runs Trunk linting and pytest, builds and smoke-tests Docker images, and publishes images to GHCR on pushes to `main`.
+The optional second argument sets the remote checkout path. The script syncs the repo, creates a remote `.env` from `.env.example` when needed, checks the Postgres version, waits for Postgres, reapplies the schema, and then builds and starts the remote Compose stack. Set the profile and credentials in the remote environment file. CI runs Trunk linting and pytest, builds and smoke-tests Docker images, and publishes images to GHCR on pushes to `main`.
+
+### Production live demo
+
+On the arm64 host, select the production Compose override and the `tabular,demo` profiles. Follow the [VM runbook](CLAUDE.md#production-live-demo-on-the-oracle-vm) to prepare the remote environment and Cloudflare Tunnel, then deploy from a clean checkout with trained models.
+
+```bash
+./deploy.sh --prebuilt-arm64 user@host
+```
+
+The script builds and loads arm64 images from the deployment machine. The production stack publishes the shared Grafana dashboard through the tunnel and gateway with no host ports. Grafana uses a dedicated read-only database role.
 
 ## Usage
 
@@ -170,13 +182,29 @@ Run the two phases sequentially against the tabular API. The delay keeps the sim
 .venv/bin/python scripts/simulate_traffic.py --phase shifted --delay 2500
 ```
 
-After the shifted phase, allow one drift job interval (five minutes in Compose). Check **Feature Drift Scores** and **Active Alerts** in Grafana. Widen the time range to **Last 24h** if the panels show "No data".
+After the shifted phase, allow one drift job interval (60 seconds for tabular in Compose). Check **Feature Drift Scores** and **Recent Alerts** in Grafana. Widen the time range to **Last 24h** if the panels show "No data".
 
 Use `--continuous` and `--rate` to send traffic indefinitely at a configurable rate. Stop it with Ctrl+C.
 
 ```bash
 .venv/bin/python scripts/simulate_traffic.py --phase normal --continuous --rate 0.4
 ```
+
+### Cycling demo traffic
+
+Set `COMPOSE_PROFILES=tabular,demo` in `.env` to run the simulator alongside the Iris app. For an existing stack, apply the current schema before enabling the simulator.
+
+```bash
+docker compose up --build -d
+```
+
+To run the cycle from the repository root against a local API, use the module invocation. Stop the Compose simulator first to keep one traffic generator active.
+
+```bash
+.venv/bin/python -m scripts.simulate_traffic --cycle normal=20m,shifted=10m --rate 0.4
+```
+
+With `POSTGRES_DSN` set, cycle mode records phases for the **Current traffic** tile and the **Traffic phase** timeline, which marks each shifted period. The tabular detector scores predictions from the retention window and independently deletes expired predictions and phase records. The default retention is 24 hours.
 
 ### Object detection
 
@@ -224,25 +252,32 @@ Automatic reference seeding uses the built-in Iris dataset. For a custom classif
 
 Compose reads profile, model, and database settings from the environment, including the local `.env` file. Compose builds `POSTGRES_DSN` for the API and drift services from the database settings.
 
-| Variable            | Purpose                                                                          |
-| ------------------- | -------------------------------------------------------------------------------- |
-| `COMPOSE_PROFILES`  | Selects the adapter services                                                     |
-| `ACTIVE_MODEL`      | Selects a model package under `models/`                                          |
-| `POSTGRES_DB`       | PostgreSQL database name                                                         |
-| `POSTGRES_USER`     | PostgreSQL role                                                                  |
-| `POSTGRES_PASSWORD` | PostgreSQL password                                                              |
-| `POSTGRES_DSN`      | Database connection string used by the API, drift workers, and integration tests |
+| Variable               | Purpose                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `COMPOSE_PROFILES`     | Selects the adapter services                                                     |
+| `COMPOSE_FILE`         | Selects the Compose file set                                                     |
+| `VEILLE_IMAGE_TAG`     | Tags the prebuilt images used in production                                      |
+| `GF_ADMIN_PASSWORD`    | Grafana administrator password                                                   |
+| `GRAFANA_DB_USER`      | Grafana datasource login for the base Compose profiles                           |
+| `GRAFANA_DB_PASSWORD`  | Grafana datasource password                                                      |
+| `GRAFANA_PUBLIC_TOKEN` | Shared dashboard link token                                                      |
+| `ACTIVE_MODEL`         | Selects a model package under `models/`                                          |
+| `POSTGRES_DB`          | PostgreSQL database name                                                         |
+| `POSTGRES_USER`        | PostgreSQL role                                                                  |
+| `POSTGRES_PASSWORD`    | PostgreSQL password                                                              |
+| `POSTGRES_DSN`         | Database connection string used by the API, drift workers, and integration tests |
 
-The drift workers read these variables from their process environment. To change them in Compose, edit the relevant drift service's environment in `docker-compose.yml`.
+The drift workers read these variables from their process environment. Set `PREDICTIONS_RETENTION_HOURS` in `.env` for the tabular profile. Other settings can be changed in the relevant service environment in `docker-compose.yml`.
 
-| Variable                      | Purpose                                                |
-| ----------------------------- | ------------------------------------------------------ |
-| `DRIFT_WINDOW`                | Recent sample window for drift checks                  |
-| `DRIFT_INTERVAL_SECONDS`      | Interval between drift checks                          |
-| `DRIFT_KS_THRESHOLD`          | Kolmogorov–Smirnov statistic threshold                 |
-| `DRIFT_CHI_PVALUE`            | Chi-squared p-value threshold where applicable         |
-| `ALERT_COOLDOWN_SECONDS`      | Minimum time between repeat alerts for the same breach |
-| `DRIFT_SCORES_RETENTION_DAYS` | Retention period for drift scores                      |
+| Variable                      | Purpose                                                                                  |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `DRIFT_WINDOW`                | Recent sample window for drift checks                                                    |
+| `DRIFT_INTERVAL_SECONDS`      | Interval between drift checks                                                            |
+| `DRIFT_KS_THRESHOLD`          | Kolmogorov–Smirnov statistic threshold                                                   |
+| `DRIFT_CHI_PVALUE`            | Chi-squared p-value threshold where applicable                                           |
+| `ALERT_COOLDOWN_SECONDS`      | Minimum time between repeat alerts for the same breach                                   |
+| `PREDICTIONS_RETENTION_HOURS` | Retention and maximum scoring age for tabular predictions, also applied to phase records |
+| `DRIFT_SCORES_RETENTION_DAYS` | Retention period for drift scores                                                        |
 
 ## Testing
 
@@ -253,7 +288,7 @@ After `make setup`, install the test dependencies and run pytest.
 .venv/bin/pytest tests/ -v --tb=short
 ```
 
-The unit tests cover request validation, models, APIs, and drift logic. For the drift integration tests, start PostgreSQL with `docker compose up -d postgres`, apply `sql/init.sql` to the test database, and export its connection string as `POSTGRES_DSN` before running pytest. CI provisions and initializes PostgreSQL for this suite.
+The offline unit tests cover request validation, models, APIs, drift logic, the simulator, and the deployment scripts. For the drift integration tests, start PostgreSQL with `docker compose up -d postgres`, apply `sql/init.sql` to the test database, and export its connection string as `POSTGRES_DSN` before running pytest. CI provisions and initializes PostgreSQL for this suite.
 
 ## License
 
