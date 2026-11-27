@@ -200,7 +200,10 @@ marks shifted phases everywhere. The PostgreSQL annotation also shades them,
 but only on the local dashboard: Grafana 13.3.1 returns only built-in Grafana
 annotations on externally shared dashboards.
 
-The shared dashboard runs saved panel queries and is served through nginx. Grafana
+The shared dashboard runs saved panel queries and is served through nginx, which
+allows only the shared page, its data API and Grafana's static `/public/` assets.
+It rate-limits the page and data API per client IP but not the static assets,
+because one page load fetches about 60 of them. Grafana
 uses `veille_grafana`, a SELECT-only role with a five-connection limit and
 five-second statement timeout. The production override disables anonymous
 Grafana access and publishes no host ports. Veille is capped at 0.5 CPU and

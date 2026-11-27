@@ -9,7 +9,7 @@ server {
     listen 8080;
     absolute_redirect off;
 
-    limit_req zone=veille_public burst=20 nodelay;
+    # Static assets stay unlimited: one page load fetches about 60 of them.
     limit_req_status 429;
 
     resolver 127.0.0.11 valid=10s ipv6=off;
@@ -25,10 +25,12 @@ server {
     }
 
     location = /public-dashboards/${GRAFANA_PUBLIC_TOKEN} {
+        limit_req zone=veille_public burst=20 nodelay;
         proxy_pass http://$grafana;
     }
 
     location ^~ /api/public/dashboards/${GRAFANA_PUBLIC_TOKEN}/ {
+        limit_req zone=veille_public burst=20 nodelay;
         proxy_pass http://$grafana;
     }
 
