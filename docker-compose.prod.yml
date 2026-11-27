@@ -20,6 +20,9 @@ services:
     ports: !reset []
     mem_limit: 384m
     cpus: 0.1
+    # At 0.1 CPU the app takes about 30 s to start natively, longer on the VM's core.
+    healthcheck:
+      start_period: 300s
     image: veille-local/app:${VEILLE_IMAGE_TAG:?set VEILLE_IMAGE_TAG}
     build: !reset null
     pull_policy: never
