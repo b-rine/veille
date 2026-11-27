@@ -64,21 +64,41 @@ def insert_prediction(
             )
 
 
-def fetch_recent_predictions(window: int) -> list[dict]:
+def fetch_recent_predictions(
+    window: int, max_age_hours: int | None = None
+) -> list[dict]:
     with get_conn() as conn:
         if conn is None:
             return []
         with conn.cursor() as cur:
-            cur.execute(
-                "SELECT features, prediction FROM predictions ORDER BY ts DESC LIMIT %s",
-                (window,),
-            )
+            query = "SELECT features, prediction FROM predictions"
+            params = (window,)
+            if max_age_hours is not None:
+                query += " WHERE ts >= NOW() - (%s * INTERVAL '1 hour')"
+                params = (max_age_hours, window)
+            cur.execute(query + " ORDER BY ts DESC LIMIT %s", params)
             rows = []
             for features, prediction in cur.fetchall():
                 row = dict(features)
                 row["prediction"] = prediction
                 rows.append(row)
             return rows
+
+
+def prune_predictions(retention_hours: int):
+    with get_conn() as conn:
+        if conn is None:
+            return
+        with conn.cursor() as cur:
+            cur.execute(
+                "DELETE FROM predictions WHERE ts < NOW() - (%s * INTERVAL '1 hour')",
+                (retention_hours,),
+            )
+            cur.execute(
+                "DELETE FROM simulation_phases "
+                "WHERE COALESCE(ended_at, heartbeat_at) < NOW() - (%s * INTERVAL '1 hour')",
+                (retention_hours,),
+            )
 
 
 def fetch_reference_samples() -> list[dict]:
@@ -175,3 +195,78 @@ def seed_reference_if_empty():
                 rows,
             )
             print(f"Seeded {len(iris.data)} Iris reference samples")
+
+
+class PhaseLockHeld(RuntimeError):
+    pass
+
+
+class PhaseRecorder:
+    LOCK_KEY = 0x5645494C4C45
+
+    def __init__(self, dsn: str):
+        self.dsn = dsn
+        self.conn = None
+        self.current_id = None
+        self.current_phase = None
+
+    def connect(self):
+        self.close()
+        conn = psycopg2.connect(
+            self.dsn,
+            connect_timeout=5,
+            keepalives_idle=30,
+            keepalives_interval=10,
+            keepalives_count=3,
+            options="-c statement_timeout=5s -c lock_timeout=5s",
+        )
+        try:
+            conn.autocommit = True
+            with conn.cursor() as cur:
+                cur.execute("SELECT pg_try_advisory_lock(%s)", (self.LOCK_KEY,))
+                if not cur.fetchone()[0]:
+                    raise PhaseLockHeld(
+                        "Another simulator holds the phase recorder lock"
+                    )
+                cur.execute(
+                    "UPDATE simulation_phases SET ended_at = heartbeat_at WHERE ended_at IS NULL"
+                )
+            conn.autocommit = False
+        except BaseException:
+            conn.close()
+            raise
+        self.conn = conn
+
+    def close(self):
+        if self.conn is not None:
+            self.conn.close()
+            self.conn = None
+        self.current_id = None
+        self.current_phase = None
+
+    def set_phase(self, phase: str):
+        if self.conn is None:
+            self.connect()
+        with self.conn, self.conn.cursor() as cur:
+            cur.execute(
+                "UPDATE simulation_phases SET ended_at = NOW() WHERE ended_at IS NULL"
+            )
+            cur.execute(
+                "INSERT INTO simulation_phases (phase) VALUES (%s) RETURNING id",
+                (phase,),
+            )
+            phase_id = cur.fetchone()[0]
+        self.current_id = phase_id
+        self.current_phase = phase
+
+    def heartbeat(self, phase: str):
+        if self.current_phase == phase:
+            with self.conn, self.conn.cursor() as cur:
+                cur.execute(
+                    "UPDATE simulation_phases SET heartbeat_at = NOW() "
+                    "WHERE id = %s AND ended_at IS NULL",
+                    (self.current_id,),
+                )
+                if cur.rowcount:
+                    return
+        self.set_phase(phase)

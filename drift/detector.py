@@ -1,6 +1,7 @@
 import json
 import os
 import time
+from datetime import datetime
 
 import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
@@ -14,6 +15,7 @@ from app.db import (
     insert_alert,
     insert_drift_scores,
     prune_drift_scores,
+    prune_predictions,
     touch_alert,
 )
 
@@ -22,6 +24,7 @@ DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
 DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
 DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
 ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
+PREDICTIONS_RETENTION_HOURS = int(os.getenv("PREDICTIONS_RETENTION_HOURS", 24))
 DRIFT_SCORES_RETENTION_DAYS = int(os.getenv("DRIFT_SCORES_RETENTION_DAYS", 30))
 
 # Tracks the current alert "episode" per (alert_type, feature_name): when it
@@ -47,7 +50,9 @@ def _fire_alert(
 
 
 def check_drift():
-    recent = fetch_recent_predictions(DRIFT_WINDOW)
+    recent = fetch_recent_predictions(
+        DRIFT_WINDOW, max_age_hours=PREDICTIONS_RETENTION_HOURS
+    )
     if not recent:
         print(json.dumps({"event": "skip", "reason": "no predictions yet"}), flush=True)
         return
@@ -98,6 +103,13 @@ def check_drift():
     )
 
 
+def prune_old_data():
+    try:
+        prune_predictions(PREDICTIONS_RETENTION_HOURS)
+    except Exception as error:
+        print(json.dumps({"event": "prune_error", "error": str(error)}), flush=True)
+
+
 def main():
     # Force config load now: a bad ACTIVE_MODEL would otherwise only surface
     # inside check_drift(), where APScheduler's default executor swallows
@@ -118,12 +130,13 @@ def main():
     )
 
     scheduler = BlockingScheduler()
-    scheduler.add_job(
-        check_drift,
-        "interval",
-        seconds=DRIFT_INTERVAL_SECONDS,
-        next_run_time=__import__("datetime").datetime.now(),
-    )
+    for job in (check_drift, prune_old_data):
+        scheduler.add_job(
+            job,
+            "interval",
+            seconds=DRIFT_INTERVAL_SECONDS,
+            next_run_time=datetime.now(),
+        )
     scheduler.start()
 
 
