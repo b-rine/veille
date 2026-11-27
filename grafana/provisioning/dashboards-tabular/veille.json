@@ -4,31 +4,222 @@
   "title": "Veille — ML Observability",
   "timezone": "browser",
   "schemaVersion": 38,
-  "version": 1,
+  "version": 3,
   "refresh": "30s",
-  "time": { "from": "now-1h", "to": "now" },
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "annotations": {
+    "list": [
+      {
+        "name": "Shifted traffic",
+        "datasource": {
+          "type": "postgres",
+          "uid": "veille-postgres"
+        },
+        "enable": true,
+        "hide": false,
+        "iconColor": "rgba(255, 96, 48, 1)",
+        "type": "tags",
+        "target": {
+          "refId": "Anno",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT GREATEST(started_at, $__timeFrom()) AS time,\n       LEAST(COALESCE(ended_at, heartbeat_at), $__timeTo()) AS timeend,\n       'Shifted traffic' AS text\nFROM simulation_phases\nWHERE phase = 'shifted'\n  AND started_at < $__timeTo()\n  AND COALESCE(ended_at, heartbeat_at) > $__timeFrom()"
+        }
+      }
+    ]
+  },
   "panels": [
     {
-      "id": 1,
-      "title": "Request Volume",
-      "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": { "lineWidth": 1, "fillOpacity": 10 }
-        },
-        "overrides": []
+      "id": 8,
+      "title": "Current traffic",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 8,
+        "x": 0,
+        "y": 0
       },
       "options": {
-        "tooltip": { "mode": "single" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "reduceOptions": {
+          "fields": "/^traffic$/",
+          "calcs": ["lastNotNull"]
+        },
+        "colorMode": "value",
+        "graphMode": "none"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "normal": {
+                  "text": "Normal",
+                  "color": "green"
+                },
+                "shifted": {
+                  "text": "Shifted (drift injected)",
+                  "color": "red"
+                },
+                "off": {
+                  "text": "Simulator off",
+                  "color": "gray"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE((SELECT phase FROM simulation_phases\n                 WHERE ended_at IS NULL AND heartbeat_at > NOW() - INTERVAL '2 minutes'\n                 ORDER BY started_at DESC LIMIT 1), 'off') AS traffic"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Demo cycle",
+      "type": "text",
+      "gridPos": {
+        "h": 4,
+        "w": 16,
+        "x": 8,
+        "y": 0
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "The simulator sends 20 minutes of normal Iris traffic, then 10 minutes of shifted traffic (petal length and width ×3). The red stretches of the Traffic phase bar mark the shifted periods. Drift scores rise a few minutes into each one, alerts fire, and both recover a few minutes after it ends."
+      }
+    },
+    {
+      "id": 10,
+      "type": "state-timeline",
+      "title": "Traffic phase",
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 4
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
+          "format": "table",
+          "rawQuery": true,
+          "rawSql": "SELECT GREATEST(started_at, $__timeFrom()) AS time, phase AS \"Traffic\"\nFROM simulation_phases\nWHERE started_at < $__timeTo()\n  AND COALESCE(ended_at, heartbeat_at) > $__timeFrom()\nUNION ALL\nSELECT COALESCE(s.ended_at, s.heartbeat_at) AS time, 'off' AS \"Traffic\"\nFROM simulation_phases s\nWHERE (s.ended_at IS NOT NULL OR s.heartbeat_at < NOW() - INTERVAL '2 minutes')\n  AND COALESCE(s.ended_at, s.heartbeat_at) BETWEEN $__timeFrom() AND $__timeTo()\n  AND NOT EXISTS (\n    SELECT 1 FROM simulation_phases n\n    WHERE n.id <> s.id\n      AND n.started_at BETWEEN COALESCE(s.ended_at, s.heartbeat_at) - INTERVAL '5 seconds'\n                           AND COALESCE(s.ended_at, s.heartbeat_at) + INTERVAL '5 seconds'\n  )\nORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 70,
+            "lineWidth": 0
+          },
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "normal": {
+                  "text": "Normal",
+                  "color": "green",
+                  "index": 0
+                },
+                "shifted": {
+                  "text": "Shifted (drift injected)",
+                  "color": "red",
+                  "index": 1
+                },
+                "off": {
+                  "text": "Simulator off",
+                  "color": "gray",
+                  "index": 2
+                }
+              }
+            }
+          ],
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "gray"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "showValue": "never",
+        "mergeValues": true,
+        "rowHeight": 0.9,
+        "alignValue": "left",
+        "legend": {
+          "showLegend": false
+        },
+        "tooltip": {
+          "mode": "single"
+        }
+      }
+    },
+    {
+      "id": 1,
+      "title": "Request Volume",
+      "type": "timeseries",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT date_trunc('minute', ts) AS time, COUNT(*) AS requests\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
           "rawQuery": true,
           "format": "time_series"
@@ -37,25 +228,44 @@
     },
     {
       "id": 2,
-      "title": "Latency p50 \/ p95 (ms)",
+      "title": "Latency p50 / p95 (ms)",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "ms",
-          "custom": { "lineWidth": 1, "fillOpacity": 10 }
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
         },
         "overrides": []
       },
       "options": {
-        "tooltip": { "mode": "multi" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT\n  date_trunc('minute', ts) AS time,\n  percentile_cont(0.5) WITHIN GROUP (ORDER BY latency_ms) AS p50,\n  percentile_cont(0.95) WITHIN GROUP (ORDER BY latency_ms) AS p95\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
           "rawQuery": true,
           "format": "time_series"
@@ -66,8 +276,16 @@
       "id": 3,
       "title": "Prediction Class Distribution",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -75,19 +293,30 @@
           "custom": {
             "lineWidth": 0,
             "fillOpacity": 80,
-            "stacking": { "mode": "normal", "group": "A" }
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
           }
         },
         "overrides": []
       },
       "options": {
-        "tooltip": { "mode": "multi" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT date_trunc('minute', ts) AS time, prediction_label, COUNT(*) AS count\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1, 2\nORDER BY 1",
           "rawQuery": true,
           "format": "time_series"
@@ -98,8 +327,16 @@
       "id": 4,
       "title": "Feature Drift Scores (KS statistic)",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 16
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -109,26 +346,42 @@
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
-            "thresholdsStyle": { "mode": "line" }
+            "thresholdsStyle": {
+              "mode": "line"
+            }
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "red", "value": 0.3 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 0.3
+              }
             ]
           }
         },
         "overrides": []
       },
       "options": {
-        "tooltip": { "mode": "multi" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "tooltip": {
+          "mode": "multi"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT ts AS time, metric_name, score\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name LIKE 'ks_%'\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
@@ -139,25 +392,44 @@
       "id": 5,
       "title": "Prediction Confidence",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "percentunit",
           "min": 0,
           "max": 1,
-          "custom": { "lineWidth": 1, "fillOpacity": 10 }
+          "custom": {
+            "lineWidth": 1,
+            "fillOpacity": 10
+          }
         },
         "overrides": []
       },
       "options": {
-        "tooltip": { "mode": "single" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT date_trunc('minute', ts) AS time, AVG(confidence) AS avg_confidence\nFROM predictions\nWHERE $__timeFilter(ts)\nGROUP BY 1\nORDER BY 1",
           "rawQuery": true,
           "format": "time_series"
@@ -168,8 +440,16 @@
       "id": 7,
       "title": "Prediction Drift (chi-squared p-value)",
       "type": "timeseries",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "short",
@@ -178,26 +458,42 @@
           "custom": {
             "lineWidth": 2,
             "fillOpacity": 10,
-            "thresholdsStyle": { "mode": "line" }
+            "thresholdsStyle": {
+              "mode": "line"
+            }
           },
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "red", "value": null },
-              { "color": "green", "value": 0.05 }
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 0.05
+              }
             ]
           }
         },
         "overrides": []
       },
       "options": {
-        "tooltip": { "mode": "single" },
-        "legend": { "displayMode": "list", "placement": "bottom" }
+        "tooltip": {
+          "mode": "single"
+        },
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
           "rawSql": "SELECT ts AS time, score AS chi_pvalue\nFROM drift_scores\nWHERE $__timeFilter(ts) AND metric_name = 'prediction_chi_pvalue'\nORDER BY ts",
           "rawQuery": true,
           "format": "time_series"
@@ -206,22 +502,35 @@
     },
     {
       "id": 6,
-      "title": "Active Alerts",
+      "title": "Recent Alerts",
       "type": "table",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 24 },
-      "datasource": { "type": "postgres", "uid": "veille-postgres" },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "postgres",
+        "uid": "veille-postgres"
+      },
       "fieldConfig": {
         "defaults": {},
         "overrides": []
       },
       "options": {
-        "footer": { "show": false }
+        "footer": {
+          "show": false
+        }
       },
       "targets": [
         {
           "refId": "A",
-          "datasource": { "type": "postgres", "uid": "veille-postgres" },
-          "rawSql": "SELECT\n  ts AS \"Time\",\n  alert_type AS \"Type\",\n  feature_name AS \"Feature\",\n  drift_score AS \"Score\",\n  threshold AS \"Threshold\"\nFROM alerts\nORDER BY ts DESC\nLIMIT 50",
+          "datasource": {
+            "type": "postgres",
+            "uid": "veille-postgres"
+          },
+          "rawSql": "SELECT\n  ts AS \"Time\",\n  alert_type AS \"Type\",\n  feature_name AS \"Feature\",\n  drift_score AS \"Score\",\n  threshold AS \"Threshold\"\nFROM alerts\nWHERE $__timeFilter(ts)\nORDER BY ts DESC\nLIMIT 50",
           "rawQuery": true,
           "format": "table"
         }
