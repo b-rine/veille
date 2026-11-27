@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 import time
 from contextlib import contextmanager
@@ -7,6 +8,7 @@ import psycopg2
 import psycopg2.pool
 from psycopg2.extras import Json
 
+logger = logging.getLogger(__name__)
 _pool = None
 
 
@@ -94,11 +96,18 @@ def prune_predictions(retention_hours: int):
                 "DELETE FROM predictions WHERE ts < NOW() - (%s * INTERVAL '1 hour')",
                 (retention_hours,),
             )
-            cur.execute(
-                "DELETE FROM simulation_phases "
-                "WHERE COALESCE(ended_at, heartbeat_at) < NOW() - (%s * INTERVAL '1 hour')",
-                (retention_hours,),
-            )
+
+    try:
+        with get_conn() as conn:
+            if conn is not None:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "DELETE FROM simulation_phases "
+                        "WHERE COALESCE(ended_at, heartbeat_at) < NOW() - (%s * INTERVAL '1 hour')",
+                        (retention_hours,),
+                    )
+    except psycopg2.Error:
+        logger.exception("Failed to prune simulation_phases")
 
 
 def fetch_reference_samples() -> list[dict]:

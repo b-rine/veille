@@ -221,3 +221,25 @@ def test_grafana_role_and_idempotent_schema():
     finally:
         with db.get_conn() as conn, conn.cursor() as cur:
             cur.execute("ALTER ROLE veille_grafana NOLOGIN PASSWORD NULL")
+
+
+def test_prune_predictions_commits_when_phase_table_is_missing(caplog):
+    for _ in range(2):
+        db.insert_prediction({}, 0, "setosa", 0.97, 4.2)
+    with db.get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "UPDATE predictions SET ts = NOW() - INTERVAL '2 days' WHERE id = 1"
+        )
+        cur.execute("ALTER TABLE simulation_phases RENAME TO simulation_phases_hidden")
+
+    try:
+        db.prune_predictions(retention_hours=24)
+        with db.get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT id FROM predictions")
+            assert cur.fetchall() == [(2,)]
+        assert "simulation_phases" in caplog.text
+    finally:
+        with db.get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                "ALTER TABLE simulation_phases_hidden RENAME TO simulation_phases"
+            )
