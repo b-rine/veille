@@ -52,13 +52,16 @@ done
 api() {
   local data=${1:-}
   shift
+  # Only plain GETs are retried, so a write is never applied twice.
+  local retry=(--retry 4 --retry-all-errors --retry-delay 5)
+  [[ -z $data && ${1:-} != --request ]] || retry=()
   {
     printf 'user = "admin:%s"\n' "$admin_password"
     if [[ -n $data ]]; then
       printf 'header = "Content-Type: application/json"\n'
       printf 'data = "%s"\n' "${data//\"/\\\"}"
     fi
-  } | "${curl_container[@]}" --max-time 30 --config - "$@"
+  } | "${curl_container[@]}" --max-time 60 "${retry[@]}" --config - "$@"
 }
 
 endpoint=$base/api/dashboards/uid/veille-main/public-dashboards
