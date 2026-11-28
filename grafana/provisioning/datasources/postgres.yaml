@@ -4,12 +4,15 @@ datasources:
     uid: veille-postgres
     type: postgres
     url: postgres:5432
-    user: ${POSTGRES_USER}
+    user: ${GRAFANA_DB_USER}
     secureJsonData:
-      password: ${POSTGRES_PASSWORD}
+      password: ${GRAFANA_DB_PASSWORD}
     jsonData:
       database: ${POSTGRES_DB}
       sslmode: disable
       postgresVersion: 1500
       timescaledb: false
+      maxOpenConns: 5
+      maxIdleConns: 2
+      connMaxLifetime: 14400
     editable: true

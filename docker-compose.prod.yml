@@ -1,0 +1,96 @@
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  postgres:
+    <<: *runtime
+    ports: !reset []
+    mem_limit: 384m
+    cpus: 0.15
+    healthcheck:
+      start_period: 600s
+
+  app:
+    <<: *runtime
+    ports: !reset []
+    mem_limit: 384m
+    cpus: 0.1
+    # At 0.1 CPU the app takes about 30 s to start natively, longer on the VM's core.
+    healthcheck:
+      start_period: 300s
+    image: veille-local/app:${VEILLE_IMAGE_TAG:?set VEILLE_IMAGE_TAG}
+    build: !reset null
+    pull_policy: never
+
+  drift:
+    <<: *runtime
+    mem_limit: 256m
+    cpus: 0.05
+    image: veille-local/drift:${VEILLE_IMAGE_TAG:?set VEILLE_IMAGE_TAG}
+    build: !reset null
+    pull_policy: never
+
+  simulator:
+    <<: *runtime
+    mem_limit: 192m
+    cpus: 0.025
+    image: veille-local/simulator:${VEILLE_IMAGE_TAG:?set VEILLE_IMAGE_TAG}
+    build: !reset null
+    pull_policy: never
+
+  grafana-tabular:
+    <<: *runtime
+    ports: !reset []
+    mem_limit: 512m
+    cpus: 0.1
+    environment: !override
+      POSTGRES_DB: ${POSTGRES_DB:-veille}
+      GRAFANA_DB_USER: veille_grafana
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:?}
+      GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?}
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_DASHBOARDS_MIN_REFRESH_INTERVAL: 30s
+      # Grafana otherwise downloads and updates plugins in the background on the shared VM.
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_SERVER_ROOT_URL: https://veille.nguyenbrian.dev/
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+  cloudflared:
+    <<: *runtime
+    profiles: [tabular]
+    image: cloudflare/cloudflared:2026.11.2
+    mem_limit: 128m
+    cpus: 0.025
+    command: tunnel --no-autoupdate run --token-file /run/secrets/tunnel_token
+    secrets:
+      - tunnel_token
+    depends_on:
+      - gateway
+
+  gateway:
+    <<: *runtime
+    profiles: [tabular]
+    image: nginx:1.29.8-alpine
+    mem_limit: 32m
+    cpus: 0.025
+    environment:
+      GRAFANA_PUBLIC_TOKEN: ${GRAFANA_PUBLIC_TOKEN:?}
+      NGINX_ENVSUBST_FILTER: ^GRAFANA_PUBLIC_TOKEN$
+    volumes:
+      - ./deploy/nginx/veille.conf.template:/etc/nginx/templates/default.conf.template:ro
+    depends_on:
+      - grafana-tabular
+
+volumes:
+  grafana_data:
+
+secrets:
+  tunnel_token:
+    file: ./secrets/tunnel_token

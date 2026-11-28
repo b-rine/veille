@@ -56,6 +56,15 @@ def test_skip_on_empty_predictions():
         mock_alert.assert_not_called()
 
 
+def test_skip_until_window_is_full():
+    recent = _make_recent([0, 1, 2] * 3, feature_scale=3.0)
+    with _patched(recent) as (mock_alert, _):
+        with patch("drift.detector.insert_drift_scores") as mock_scores:
+            check_drift()
+    mock_alert.assert_not_called()
+    mock_scores.assert_not_called()
+
+
 def test_no_prediction_drift_uniform():
     recent = _make_recent([0, 1, 2] * 33 + [0])
     with _patched(recent) as (mock_alert, _mock_touch):
@@ -158,3 +167,46 @@ def test_main_fails_fast_on_bad_config():
             detector.main()
         mock_config.assert_called_once()
         mock_init_pool.assert_not_called()
+
+
+@pytest.mark.parametrize("hours", [0, -1])
+def test_main_rejects_nonpositive_retention(monkeypatch, hours):
+    monkeypatch.setattr(detector, "PREDICTIONS_RETENTION_HOURS", hours)
+    with (
+        patch("drift.detector.get_config"),
+        patch("drift.detector.init_pool") as mock_init_pool,
+    ):
+        with pytest.raises(SystemExit):
+            detector.main()
+        mock_init_pool.assert_not_called()
+
+
+@pytest.mark.parametrize("scoring_error", [None, RuntimeError("scoring failed")])
+def test_cleanup_has_its_own_scheduled_job(monkeypatch, scoring_error):
+    from unittest.mock import Mock
+
+    scheduler = Mock()
+    monkeypatch.setattr(detector, "BlockingScheduler", lambda: scheduler)
+    monkeypatch.setattr(detector, "init_pool", Mock())
+    fetch = Mock(return_value=[], side_effect=scoring_error)
+    monkeypatch.setattr(detector, "fetch_recent_predictions", fetch)
+    prune = Mock()
+    monkeypatch.setattr(detector, "prune_predictions", prune)
+    detector.main()
+    jobs = {
+        call.args[0]: call.kwargs["seconds"]
+        for call in scheduler.add_job.call_args_list
+    }
+    assert jobs == dict.fromkeys(
+        [detector.check_drift, detector.prune_old_data], detector.DRIFT_INTERVAL_SECONDS
+    )
+    if scoring_error:
+        with pytest.raises(RuntimeError, match="scoring failed"):
+            detector.check_drift()
+    else:
+        detector.check_drift()
+    detector.prune_old_data()
+    fetch.assert_called_once_with(
+        detector.DRIFT_WINDOW, max_age_hours=detector.PREDICTIONS_RETENTION_HOURS
+    )
+    prune.assert_called_once_with(detector.PREDICTIONS_RETENTION_HOURS)

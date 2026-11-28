@@ -99,3 +99,32 @@ CREATE TABLE IF NOT EXISTS reference_embeddings (
     image_name  TEXT NOT NULL,
     embedding   FLOAT[] NOT NULL
 );
+
+CREATE INDEX IF NOT EXISTS idx_predictions_ts ON predictions(ts);
+
+CREATE TABLE IF NOT EXISTS simulation_phases (
+    id           SERIAL PRIMARY KEY,
+    phase        TEXT NOT NULL CHECK (phase IN ('normal', 'shifted')),
+    started_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    heartbeat_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    ended_at     TIMESTAMPTZ
+);
+
+CREATE INDEX IF NOT EXISTS idx_simulation_phases_started_at ON simulation_phases(started_at);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_simulation_phases_open
+    ON simulation_phases ((ended_at IS NULL)) WHERE ended_at IS NULL;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'veille_grafana') THEN
+        CREATE ROLE veille_grafana NOLOGIN CONNECTION LIMIT 5;
+    END IF;
+    EXECUTE format('GRANT CONNECT ON DATABASE %I TO veille_grafana', current_database());
+    EXECUTE format('REVOKE TEMPORARY ON DATABASE %I FROM PUBLIC', current_database());
+END
+$$;
+
+ALTER ROLE veille_grafana SET statement_timeout = '5s';
+REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO veille_grafana;
+GRANT SELECT ON predictions, alerts, drift_scores, simulation_phases TO veille_grafana;

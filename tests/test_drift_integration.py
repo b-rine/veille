@@ -29,7 +29,8 @@ def _clean_state():
     with db.get_conn() as conn:
         with conn.cursor() as cur:
             cur.execute(
-                "TRUNCATE predictions, reference_samples, alerts, drift_scores RESTART IDENTITY"
+                "TRUNCATE predictions, reference_samples, alerts, drift_scores, "
+                "simulation_phases RESTART IDENTITY"
             )
     yield
 

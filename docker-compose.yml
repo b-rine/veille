@@ -11,10 +11,16 @@ services:
     ports:
       - 127.0.0.1:5432:5432
     healthcheck:
-      test: [CMD-SHELL, "pg_isready -U ${POSTGRES_USER:-veille}"]
+      test:
+        [
+          CMD-SHELL,
+          "pg_isready -h 127.0.0.1 -U ${POSTGRES_USER:-veille} -d ${POSTGRES_DB:-veille}",
+        ]
       interval: 5s
       timeout: 5s
       retries: 10
+      # First-run initdb listens only on the socket, so the TCP probe fails until it finishes.
+      start_period: 180s
 
   app:
     profiles: [tabular]
@@ -38,15 +44,49 @@ services:
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
       ACTIVE_MODEL: ${ACTIVE_MODEL:-iris}
-      DRIFT_INTERVAL_SECONDS: 300
+      DRIFT_INTERVAL_SECONDS: 60
       DRIFT_KS_THRESHOLD: 0.3
       DRIFT_CHI_PVALUE: 0.05
       DRIFT_WINDOW: 100
-      ALERT_COOLDOWN_SECONDS: 1800
+      ALERT_COOLDOWN_SECONDS: 600
+      PREDICTIONS_RETENTION_HOURS: ${PREDICTIONS_RETENTION_HOURS:-24}
       DRIFT_SCORES_RETENTION_DAYS: 30
     depends_on:
       postgres:
         condition: service_healthy
+
+  simulator:
+    profiles: [demo]
+    image: ghcr.io/b-rine/veille:latest
+    build: .
+    command:
+      [
+        python,
+        -m,
+        scripts.simulate_traffic,
+        --url,
+        http://app:8000,
+        --cycle,
+        "normal=20m,shifted=10m",
+        --rate,
+        "0.4",
+      ]
+    environment:
+      POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import os, sys, time; sys.exit(time.time() - os.stat('/tmp/simulator-alive').st_mtime >= 60)
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
 
   app-vision:
     profiles: [vision]
@@ -125,6 +165,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-veille}
       POSTGRES_USER: ${POSTGRES_USER:-veille}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
+      GRAFANA_DB_USER: ${GRAFANA_DB_USER:-${POSTGRES_USER:-veille}}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-${POSTGRES_PASSWORD:-veille}}
     volumes:
       - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/provisioning/dashboards-tabular:/etc/grafana/provisioning/dashboards
@@ -143,6 +185,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-veille}
       POSTGRES_USER: ${POSTGRES_USER:-veille}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
+      GRAFANA_DB_USER: ${GRAFANA_DB_USER:-${POSTGRES_USER:-veille}}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-${POSTGRES_PASSWORD:-veille}}
     volumes:
       - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/provisioning/dashboards-vision:/etc/grafana/provisioning/dashboards
@@ -161,6 +205,8 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-veille}
       POSTGRES_USER: ${POSTGRES_USER:-veille}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-veille}
+      GRAFANA_DB_USER: ${GRAFANA_DB_USER:-${POSTGRES_USER:-veille}}
+      GRAFANA_DB_PASSWORD: ${GRAFANA_DB_PASSWORD:-${POSTGRES_PASSWORD:-veille}}
     volumes:
       - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
       - ./grafana/provisioning/dashboards-regression:/etc/grafana/provisioning/dashboards
