@@ -49,8 +49,8 @@ and `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`
 
 Commits: `09a7c7e`, `6a1dd87`, `8f44c34`
 
-- `model/train.py` trains `RandomForestClassifier(n_estimators=100)` on
-  sklearn's builtin Iris dataset, serializes to `model/iris_rf.pkl` (gitignored).
+- `training/train.py` trains `RandomForestClassifier(n_estimators=100)` on
+  sklearn's builtin Iris dataset, serializes to `training/iris_rf.pkl` (gitignored).
 - `app/schemas.py` — `PredictRequest` (4 floats), `PredictResponse`
   (prediction int, class_name, confidence).
 - `app/model.py` — loads the pickle once as a module-level singleton.
@@ -127,7 +127,7 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
   matching known token prefixes (ghp_, sk-, AKIA, etc.). Only credentials
   found were the intentional `veille`/`veille` dev defaults in
   `docker-compose.yml` and `grafana/provisioning/datasources/postgres.yaml`.
-- **`requirements-dev.txt`** — `pytest==8.3.4`, `httpx2==2.4.0`.
+- **`requirements/dev.txt`** — `pytest==8.3.4`, `httpx2==2.4.0`.
 - **`tests/`** — 27 pytest tests across 4 files, all passing:
   - `test_schemas.py` — Pydantic `gt=0` validation, zero/negative rejection
   - `test_model.py` — model loads, output types/ranges, known setosa sample
@@ -427,7 +427,7 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   model.pkl load since the drift job never calls `predict()`, only reads
   `feature_names`/`class_names` off the config.
 - ~~**Object detection adapter**~~ ✅ — `app/vision_main.py`/`app/vision_db.py`/
-  `drift/vision_detector.py`, a separate `Dockerfile.vision`, and Docker
+  `drift/vision_detector.py`, a separate `docker/vision.Dockerfile`, and Docker
   Compose `tabular`/`vision` profiles (mutually exclusive, `COMPOSE_PROFILES`
   in `.env.example` defaults to `tabular`). Real YOLOv8n via `ultralytics`,
   using the two sample images bundled with that package as the reference
@@ -435,7 +435,7 @@ For a production-grade deployment, put Nginx in front and restrict port 5432.
   Drift is output-level only (detection count, confidence, class mix via
   the same scipy primitives the tabular adapter uses) — no embeddings.
   Design: `docs/superpowers/specs/2026-08-02-object-detection-adapter-design.md`.
-  Two real bugs in `Dockerfile.vision` only surfaced once the container
+  Two real bugs in `docker/vision.Dockerfile` only surfaced once the container
   actually ran `ultralytics` code (no earlier task's tests exercised that
   path): `python:3.11-slim` is missing the `libGL`/`libxcb` shared libraries
   `opencv-python` (a transitive `ultralytics` dependency) needs, and `/app`
@@ -452,10 +452,10 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   `COMPOSE_PROFILES` (the live VM's pre-existing `.env` predates this branch
   and lacks that var, which would've silently frozen `app`/`drift` on their
   merge-time image); `drift-vision` now builds from a new lean
-  `Dockerfile.vision-drift`/`requirements-vision-drift.txt` (mirrors
-  `Dockerfile.drift`'s pattern — `drift/vision_detector.py` never imports
+  `docker/vision-drift.Dockerfile`/`requirements/vision-drift.txt` (mirrors
+  `docker/drift.Dockerfile`'s pattern — `drift/vision_detector.py` never imports
   `ultralytics`/`app.vision_model`, so it doesn't need torch's ~9GB image
-  cost); `requirements-vision.txt` now pins `PyYAML==6.0.2` explicitly
+  cost); `requirements/vision.txt` now pins `PyYAML==6.0.2` explicitly
   instead of relying on it arriving transitively via `ultralytics`
   (`app/config.py` imports it directly, same reasoning as the other two
   requirements files); and vision's `/predict` handler in `app/vision_main.py`
@@ -463,7 +463,7 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
   `await file.read()`) so FastAPI dispatches it to a worker thread instead of
   blocking the event loop for the duration of each YOLO inference call,
   matching the tabular adapter's `/predict` handler.
-  `Dockerfile.vision`/`Dockerfile.vision-drift` remain intentionally excluded
+  `docker/vision.Dockerfile`/`docker/vision-drift.Dockerfile` remain intentionally excluded
   from `.github/workflows/ci.yml`'s `build` job — a deliberate scope decision
   from this plan's own Global Constraints, not an oversight — to keep CI fast
   for the default tabular path (installing torch is slow). This trades off
@@ -476,15 +476,15 @@ libglib2.0-0 libxcb1`, `chown -R appuser:appuser /app`). Also: `*.pt` added
 - ~~**Post-merge CI regressions from the object detection adapter**~~ ✅ —
   merging to `main` and pushing surfaced 3 real CI failures invisible to
   local testing throughout implementation and review, because every dev
-  venv used that session already had `requirements-vision.txt`'s deps
+  venv used that session already had `requirements/vision.txt`'s deps
   installed from earlier work, and `POSTGRES_DSN` was never set locally
   (masking behavior only real Postgres triggers):
   - `tests/test_vision_api.py` failed to even collect in CI
     (`RuntimeError: Form data requires "python-multipart" to be
 installed`) — CI's `test` job deliberately installs only
-    `requirements.txt` and `requirements-dev.txt`, and `python-multipart`
-    was only ever declared in `requirements-vision.txt`. Fixed by adding
-    it to `requirements-dev.txt` with a comment explaining why (FastAPI
+    `requirements/base.txt` and `requirements/dev.txt`, and `python-multipart`
+    was only ever declared in `requirements/vision.txt`. Fixed by adding
+    it to `requirements/dev.txt` with a comment explaining why (FastAPI
     checks for it eagerly when building routes with `UploadFile`/
     `File(...)`, so just importing `app.vision_main` needs it, independent
     of whether a test exercises real multipart parsing).
@@ -492,7 +492,7 @@ installed`) — CI's `test` job deliberately installs only
     calls `seed_reference_detections_if_empty()` unconditionally) hit real
     Postgres in CI, found `reference_detections` empty, and imported
     `ultralytics` to seed it — `ModuleNotFoundError`, since CI's `test`
-    job intentionally doesn't install `requirements-vision.txt`. Fixed by
+    job intentionally doesn't install `requirements/vision.txt`. Fixed by
     mocking `vision_db.seed_reference_detections_if_empty` in
     `tests/test_vision_api.py`'s `client` fixture (these are API-layer
     unit tests with `detect()` already mocked per-test; real seeding is
@@ -508,7 +508,7 @@ installed`) — CI's `test` job deliberately installs only
     way as the `deploy` job's earlier Critical fix — pass `--profile
 tabular` explicitly.
   - All three verified by replicating CI's exact environment locally (a
-    clean venv with only `requirements.txt` and `requirements-dev.txt`,
+    clean venv with only `requirements/base.txt` and `requirements/dev.txt`,
     real Postgres, `POSTGRES_DSN` set, no `ultralytics` installed) before
     pushing each fix.
 - ~~**Hardening pass**~~ ✅ — six independent fixes deferred from the
@@ -517,7 +517,7 @@ tabular` explicitly.
   index on `detections.request_id`; idempotent `sql/init.sql` re-apply on
   every deploy (`deploy.sh` and CI's `deploy` job); rate limiting on
   vision's `/predict` (`10/minute`, vs. tabular's `30/minute` — reflects
-  the real per-request cost difference); `Dockerfile.vision`'s `chown`
+  the real per-request cost difference); `docker/vision.Dockerfile`'s `chown`
   narrowed from recursive to just `/app` itself (the only directory
   `ultralytics.YOLO()` actually needs to write into); a new
   `app.config.require_task_type()` helper, called from both
@@ -535,7 +535,7 @@ tabular` explicitly.
   (`models/diabetes/`), `task_type: tabular_regression`. Unlike the object
   detection adapter, needs no new inference dependency — still plain
   scikit-learn — so `app-regression`/`drift-regression` reuse the existing
-  `Dockerfile`/`Dockerfile.drift` images via Compose `command:` overrides
+  `Dockerfile`/`docker/drift.Dockerfile` images via Compose `command:` overrides
   instead of new Dockerfiles, and reuse the same `ghcr.io/b-rine/veille(-drift):latest`
   tags rather than pushing new ones. Own tables
   (`regression_predictions`/`regression_reference_samples`, additive
@@ -621,7 +621,7 @@ tabular` explicitly.
   `python -m drift.detector` puts the repo root on `sys.path` automatically;
   the manual `sys.path.insert(...)` and `import sys` were removed
 - ~~**`make setup` target**~~ ✅ — `Makefile` with a `setup` target: creates `.venv`,
-  installs `requirements.txt`, runs `model/train.py`
+  installs `requirements/base.txt`, runs `training/train.py`
 - ~~**Integration tests for drift logic**~~ ✅ — `tests/test_drift_integration.py`,
   2 tests calling `check_drift()` unmocked against a real Postgres, seeding via
   `db.seed_reference_if_empty()`/`db.insert_prediction()` and asserting on rows
@@ -657,7 +657,7 @@ tabular` explicitly.
   after `--count`, handles `KeyboardInterrupt` for a clean Ctrl+C exit
   instead of a traceback. Verified live: ~10 req/s target produced ~33
   requests over 5s (some shortfall from per-request latency, not a bug)
-- ~~**Separate drift Dockerfile**~~ ✅ — `Dockerfile.drift` + `requirements-drift.txt`
+- ~~**Separate drift Dockerfile**~~ ✅ — `docker/drift.Dockerfile` + `requirements/drift.txt`
   (just `psycopg2-binary`, `scipy`, `apscheduler`). Works because `app/__init__.py`
   is empty, so `from app.db import ...` never pulls in `app/model.py`/`schemas.py`
   (and their fastapi/pydantic/scikit-learn deps) — copies only `app/__init__.py`
@@ -666,7 +666,7 @@ tabular` explicitly.
     inherited so the old `healthcheck: disable: true` workaround is gone. Also
     removed the now-unnecessary `COPY drift/ ./drift/` from the main `Dockerfile`.
     Trade-off: `psycopg2-binary`'s version now has to be kept in sync manually
-    across two requirements files. Added a CI step to build `Dockerfile.drift`
+    across two requirements files. Added a CI step to build `docker/drift.Dockerfile`
     too, matching the existing app image build check. Follow-up caught by a
     full repo-wide `trunk check --all` (not just the incrementally-changed
     files a pre-commit hook sees): checkov `CKV_DOCKER_2` flagged the missing
@@ -680,7 +680,7 @@ python3`, which failed because `/proc/1/comm` reports `python` (matching
   creds on redeploy), then `docker compose up --build -d` over SSH. Couldn't
   test against a real VM, but verified the rsync exclude/`--delete`
   interaction against a local fake-remote directory: `.env` survived, a
-  stale file got cleaned up, `.git`/`.venv` stayed excluded, `model/iris_rf.pkl`
+  stale file got cleaned up, `.git`/`.venv` stayed excluded, `training/iris_rf.pkl`
   synced correctly
 - ~~**Prometheus `/metrics` endpoint**~~ ✅ — scoped down after review: the
   roadmap note as originally written (full Prometheus + Alertmanager) would
@@ -713,10 +713,10 @@ docker compose exec postgres psql -U veille -c \
 
 - **sklearn version mismatch:** the dev venv was originally created with a
   loose `pip install scikit-learn` (grabbed 1.9.0 latest) while
-  `requirements.txt` pinned 1.5.2 at the time. The model pickle
+  `requirements/base.txt` pinned 1.5.2 at the time. The model pickle
   trained under 1.9.0 produced `InconsistentVersionWarning` when unpickled
   under 1.5.2 inside the container. Fix: always `pip install -r
-requirements.txt` into the venv before running `model/train.py`, so the
+requirements/base.txt` into the venv before running `training/train.py`, so the
   artifact matches what Docker will load.
 - **Git history hygiene:** early on, Phase 2 files in the working tree
   leaked into Phase 1 commits a couple of times during reset/recommit
@@ -726,7 +726,7 @@ requirements.txt` into the venv before running `model/train.py`, so the
   committing, not just before.
 - **`httpx` → `httpx2`:** Starlette's `TestClient` now requires `httpx2`
   (a Pydantic-maintained fork) instead of the original `httpx`. Using `httpx`
-  produces a `StarletteDeprecationWarning` at test time. `requirements-dev.txt`
+  produces a `StarletteDeprecationWarning` at test time. `requirements/dev.txt`
   already pins `httpx2==2.4.0`.
 - **Bandit B101 in test files:** bandit flags every `assert` statement as a
   security issue (B101). This is always a false positive for pytest. Fixed by
@@ -755,7 +755,7 @@ a backlog.
 
 **Infrastructure / deploy:**
 
-- `Dockerfile.vision`/`Dockerfile.vision-drift` aren't built in CI
+- `docker/vision.Dockerfile`/`docker/vision-drift.Dockerfile` aren't built in CI
   (deliberate, to keep the default tabular CI path fast — torch install is
   slow). If that trade-off stops being acceptable, a separate scheduled or
   manually-triggered workflow would restore automated build-breakage
@@ -776,7 +776,7 @@ a backlog.
   next chapter: when an alert fires (or, better, when a `drift_scores`
   threshold is breached persistently across several consecutive cycles,
   to avoid retraining on one noisy reading), kick off a retraining job
-  that reruns the relevant adapter's `model/train*.py` script against
+  that reruns the relevant adapter's `training/train*.py` script against
   current data and swaps the resulting `model.pkl` into place. This is a
   materially bigger lift than anything shipped so far: it needs a real
   trigger mechanism (a process watching the `alerts` table, or a

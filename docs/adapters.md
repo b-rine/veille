@@ -64,7 +64,7 @@ The classification adapter accepts scikit-learn-compatible classifiers that expo
    feature_names: [feature_a, feature_b, ...] # exact order the model expects
    class_names: [class_a, class_b, ...] # indexed by the model's predicted class integer
    ```
-2. Produce `models/<name>/model.pkl`, a `joblib.dump()`-serialized classifier trained on features in that exact order (see `model/train.py` for a working example).
+2. Produce `models/<name>/model.pkl`, a `joblib.dump()`-serialized classifier trained on features in that exact order (see `training/train.py` for a working example).
 3. Set `ACTIVE_MODEL=<name>` in `.env`.
 4. Restart the stack (`docker compose up --build`).
 
@@ -77,8 +77,9 @@ Automatic reference seeding uses the built-in Iris dataset. For a custom classif
 | `app/`                  | FastAPI apps, model loaders and database helpers for each adapter    |
 | `drift/`                | Drift detectors for each adapter                                     |
 | `models/<name>/`        | Model packages: `config.yaml` plus the trained `model.pkl`           |
-| `model/`                | Training scripts for the example models                              |
+| `training/`             | Training scripts for the example models                              |
 | `scripts/`              | Traffic simulators, deploy helpers and the Postgres upgrade script   |
 | `grafana/provisioning/` | Datasource and the three dashboards, as code                         |
 | `sql/init.sql`          | Idempotent schema for all adapters                                   |
-| `Dockerfile*`           | App and drift images (drift images omit the API and model libraries) |
+| `docker/`               | App and drift images (drift images omit the API and model libraries) |
+| `requirements/`         | Pinned dependencies per image, plus `dev.txt` for tests              |

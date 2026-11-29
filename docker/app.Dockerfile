@@ -4,8 +4,8 @@ LABEL org.veille.project=veille
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements/base.txt requirements/
+RUN pip install --no-cache-dir -r requirements/base.txt
 
 COPY app/ ./app/
 COPY models/ ./models/

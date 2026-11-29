@@ -3,5 +3,5 @@ httpx2==2.16.2
 # Needed only so tests/test_vision_api.py can import app.vision_main during
 # collection -- FastAPI checks for python-multipart eagerly when building
 # routes using UploadFile/File(...). The real vision runtime dependency is
-# declared separately in requirements-vision.txt.
+# declared separately in requirements/vision.txt.
 python-multipart==0.0.34
