@@ -43,6 +43,7 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+          cache-dependency-path: requirements/*.txt
 
       - name: Install dependencies
         run: pip install -r requirements/base.txt -r requirements/dev.txt
@@ -72,6 +73,7 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+          cache-dependency-path: requirements/*.txt
 
       - name: Train model
         run: pip install -r requirements/base.txt && python training/train.py
@@ -112,6 +114,7 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
+          cache-dependency-path: requirements/*.txt
 
       - name: Train model
         run: pip install -r requirements/base.txt && python training/train.py && python training/train_regression.py
