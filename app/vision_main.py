@@ -2,6 +2,7 @@ import pathlib
 import tempfile
 import time
 from contextlib import asynccontextmanager
+from typing import Annotated
 
 from fastapi import FastAPI, File, Request, Response, UploadFile
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
@@ -53,7 +54,7 @@ def metrics():
 
 @app.post("/predict")
 @limiter.limit("10/minute")
-def predict(request: Request, file: UploadFile = File(...)):
+def predict(request: Request, file: Annotated[UploadFile, File()]):
     t0 = time.perf_counter()
     suffix = pathlib.Path(file.filename or "image.jpg").suffix
     with tempfile.NamedTemporaryFile(suffix=suffix) as tmp:
