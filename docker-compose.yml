@@ -24,7 +24,9 @@ services:
 
   app:
     profiles: [tabular]
-    build: .
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
     image: ghcr.io/b-rine/veille:latest
     ports:
       - 8000:8000
@@ -39,7 +41,7 @@ services:
     profiles: [tabular]
     build:
       context: .
-      dockerfile: Dockerfile.drift
+      dockerfile: docker/drift.Dockerfile
     image: ghcr.io/b-rine/veille-drift:latest
     environment:
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
@@ -58,7 +60,9 @@ services:
   simulator:
     profiles: [demo]
     image: ghcr.io/b-rine/veille:latest
-    build: .
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
     command:
       [
         python,
@@ -92,7 +96,7 @@ services:
     profiles: [vision]
     build:
       context: .
-      dockerfile: Dockerfile.vision
+      dockerfile: docker/vision.Dockerfile
     ports:
       - 8000:8000
     environment:
@@ -106,7 +110,7 @@ services:
     profiles: [vision]
     build:
       context: .
-      dockerfile: Dockerfile.vision-drift
+      dockerfile: docker/vision-drift.Dockerfile
     environment:
       ACTIVE_MODEL: ${ACTIVE_MODEL:-yolov8n}
       POSTGRES_DSN: postgresql://${POSTGRES_USER:-veille}:${POSTGRES_PASSWORD:-veille}@postgres:5432/${POSTGRES_DB:-veille}
@@ -122,7 +126,9 @@ services:
 
   app-regression:
     profiles: [regression]
-    build: .
+    build:
+      context: .
+      dockerfile: docker/app.Dockerfile
     image: ghcr.io/b-rine/veille:latest
     ports:
       - 8000:8000
@@ -138,7 +144,7 @@ services:
     profiles: [regression]
     build:
       context: .
-      dockerfile: Dockerfile.drift
+      dockerfile: docker/drift.Dockerfile
     image: ghcr.io/b-rine/veille-drift:latest
     environment:
       ACTIVE_MODEL: ${ACTIVE_MODEL:-diabetes}

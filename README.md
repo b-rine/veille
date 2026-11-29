@@ -85,7 +85,7 @@ Compose reads these settings from the environment, including the local `.env` fi
 After `make setup`, install the test dependencies and run pytest.
 
 ```bash
-.venv/bin/pip install -r requirements-dev.txt
+.venv/bin/pip install -r requirements/dev.txt
 .venv/bin/pytest tests/ -v --tb=short
 ```
 

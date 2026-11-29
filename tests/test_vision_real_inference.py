@@ -10,7 +10,7 @@ import pytest
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("ultralytics") is None,
-    reason="requires ultralytics installed (pip install -r requirements-vision.txt)",
+    reason="requires ultralytics installed (pip install -r requirements/vision.txt)",
 )
 
 

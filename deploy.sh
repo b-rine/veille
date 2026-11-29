@@ -79,9 +79,9 @@ if $prod; then
   drift_image=veille-local/drift:$TAG
   simulator_image=veille-local/simulator:$TAG
   docker buildx build --platform linux/arm64 --load --label org.veille.project=veille \
-    -t "$app_image" -t "$simulator_image" .
+    -f docker/app.Dockerfile -t "$app_image" -t "$simulator_image" .
   docker buildx build --platform linux/arm64 --load --label org.veille.project=veille \
-    -f Dockerfile.drift -t "$drift_image" .
+    -f docker/drift.Dockerfile -t "$drift_image" .
   archive=$(mktemp)
   trap 'rm -f "$archive"' EXIT
   docker save "$app_image" "$drift_image" "$simulator_image" > "$archive"

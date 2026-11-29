@@ -4,8 +4,8 @@ LABEL org.veille.project=veille
 
 WORKDIR /app
 
-COPY requirements-drift.txt .
-RUN pip install --no-cache-dir -r requirements-drift.txt
+COPY requirements/drift.txt requirements/
+RUN pip install --no-cache-dir -r requirements/drift.txt
 
 COPY app/__init__.py ./app/__init__.py
 COPY app/db.py ./app/db.py
