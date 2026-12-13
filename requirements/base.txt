@@ -1,7 +1,7 @@
-fastapi==0.165.0
+fastapi==0.167.0
 anyio==4.16.0
-uvicorn[standard]==0.54.0
-scikit-learn==1.9.1
+uvicorn[standard]==0.56.0
+scikit-learn==1.10.0
 joblib==1.6.0
 pydantic==2.14.4
 psycopg2-binary==2.9.13
@@ -12,4 +12,4 @@ PyYAML==6.0.4
 slowapi==0.1.10
 limits==5.8.0
 h11==0.16.0
-idna==3.20
+idna==3.21
