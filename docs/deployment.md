@@ -16,6 +16,8 @@ The public demo runs the `tabular,demo` profiles on an arm64 VM with a productio
 
 Follow the [VM runbook](../CLAUDE.md#production-live-demo-on-the-oracle-vm) to prepare the remote environment and the tunnel, then deploy from a clean checkout of `main` with trained models.
 
+After a scikit-learn upgrade, run `make setup` before deploying: models saved by the old version may not load.
+
 ```bash
 ./deploy.sh --prebuilt-arm64 user@host
 ```
