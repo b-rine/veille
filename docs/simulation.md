@@ -45,7 +45,7 @@ The drift workers read these variables from their process environment. Set `PRED
 | `DRIFT_WINDOW`                | Recent sample window for drift checks                                                    |
 | `DRIFT_INTERVAL_SECONDS`      | Interval between drift checks                                                            |
 | `DRIFT_KS_THRESHOLD`          | Kolmogorov–Smirnov statistic threshold                                                   |
-| `DRIFT_CHI_PVALUE`            | Chi-squared p-value threshold where applicable                                           |
+| `DRIFT_CHI_PVALUE`            | Chi-squared p-value threshold (0.00001 or more)                                          |
 | `ALERT_COOLDOWN_SECONDS`      | Minimum time between repeat alerts for the same breach                                   |
 | `PREDICTIONS_RETENTION_HOURS` | Retention and maximum scoring age for tabular predictions, also applied to phase records |
 | `DRIFT_SCORES_RETENTION_DAYS` | Retention period for drift scores                                                        |

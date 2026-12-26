@@ -1,11 +1,12 @@
 import json
+import math
 import os
 import time
 from datetime import datetime
 
 import numpy as np
 from apscheduler.schedulers.blocking import BlockingScheduler
-from scipy.stats import chisquare, ks_2samp
+from scipy.stats import MonteCarloMethod, chi2_contingency, ks_2samp
 
 from app.config import get_config
 from app.db import (
@@ -23,6 +24,10 @@ DRIFT_WINDOW = int(os.getenv("DRIFT_WINDOW", 100))
 DRIFT_INTERVAL_SECONDS = int(os.getenv("DRIFT_INTERVAL_SECONDS", 300))
 DRIFT_KS_THRESHOLD = float(os.getenv("DRIFT_KS_THRESHOLD", 0.3))
 DRIFT_CHI_PVALUE = float(os.getenv("DRIFT_CHI_PVALUE", 0.05))
+if not 1e-5 <= DRIFT_CHI_PVALUE < 1:
+    raise ValueError("DRIFT_CHI_PVALUE must be at least 0.00001 and below 1")
+# The smallest p-value a simulation can report is 1 / (resamples + 1).
+CHI_RESAMPLES = max(9_999, math.ceil(10 / DRIFT_CHI_PVALUE))
 ALERT_COOLDOWN_SECONDS = int(os.getenv("ALERT_COOLDOWN_SECONDS", 1800))
 PREDICTIONS_RETENTION_HOURS = int(os.getenv("PREDICTIONS_RETENTION_HOURS", 24))
 DRIFT_SCORES_RETENTION_DAYS = int(os.getenv("DRIFT_SCORES_RETENTION_DAYS", 30))
@@ -50,6 +55,11 @@ def _fire_alert(
 
 
 def check_drift():
+    _score_drift()
+    prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
+
+
+def _score_drift():
     recent = fetch_recent_predictions(
         DRIFT_WINDOW, max_age_hours=PREDICTIONS_RETENTION_HOURS
     )
@@ -66,24 +76,53 @@ def check_drift():
         )
         return
 
-    reference = fetch_reference_samples()
     config = get_config()
     features = config.feature_names
     num_classes = len(config.class_names)
+    feature_names = set(features)
+    reference = []
+    reference_counts = np.zeros(num_classes, dtype=int)
+    for sample, label in fetch_reference_samples():
+        if (
+            isinstance(sample, dict)
+            and sample.keys() == feature_names
+            and 0 <= label < num_classes
+            and all(
+                type(value) is int or (type(value) is float and math.isfinite(value))
+                for value in sample.values()
+            )
+        ):
+            reference.append(sample)
+            reference_counts[label] += 1
+    if not reference:
+        print(
+            json.dumps({"event": "skip", "reason": "no compatible reference samples"}),
+            flush=True,
+        )
+        return
 
     scores = {}
     alerts_fired = []
 
     # --- prediction distribution drift (chi-squared) ---
-    counts = np.zeros(num_classes)
+    counts = np.zeros(num_classes, dtype=int)
     for row in recent:
         counts[row["prediction"]] += 1
-    expected = np.full(num_classes, len(recent) / num_classes)
-    chi_stat, p_value = chisquare(counts, f_exp=expected)
+    table = np.stack((reference_counts, counts))
+    table = table[:, table.any(axis=0)]
+    if table.shape[1] == 1:
+        chi_stat, p_value = 0.0, 1.0
+    else:
+        result = chi2_contingency(
+            table,
+            correction=False,
+            method=MonteCarloMethod(n_resamples=CHI_RESAMPLES, batch=10_000, rng=42),
+        )
+        chi_stat, p_value = result.statistic, result.pvalue
     scores["prediction_chi_pvalue"] = round(float(p_value), 6)
     scores["prediction_chi_stat"] = round(float(chi_stat), 6)
     if p_value < DRIFT_CHI_PVALUE:
-        _fire_alert("prediction_drift", None, float(chi_stat), DRIFT_CHI_PVALUE)
+        _fire_alert("prediction_drift", None, float(p_value), DRIFT_CHI_PVALUE)
         alerts_fired.append("prediction_drift")
 
     # --- feature drift (KS test per feature) ---
@@ -97,7 +136,6 @@ def check_drift():
             alerts_fired.append(f"feature_drift:{feat}")
 
     insert_drift_scores(scores)
-    prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
 
     print(
         json.dumps(

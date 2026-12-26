@@ -45,6 +45,23 @@ def test_load_config_valid_tabular(tmp_path, monkeypatch):
     assert result.model_file is None
 
 
+def test_classifier_rejects_prediction_feature(tmp_path, monkeypatch):
+    _write_config(
+        tmp_path,
+        "custom",
+        """
+        task_type: tabular_classification
+        feature_names: [x, prediction]
+        class_names: [a, b]
+        """,
+    )
+    monkeypatch.setattr(config, "MODELS_DIR", tmp_path)
+    monkeypatch.setattr(config, "ACTIVE_MODEL", "custom")
+
+    with pytest.raises(ValueError, match="prediction"):
+        config.load_config()
+
+
 def test_load_config_valid_object_detection(tmp_path, monkeypatch):
     _write_config(
         tmp_path,

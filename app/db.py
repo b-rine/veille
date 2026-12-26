@@ -69,16 +69,28 @@ def insert_prediction(
 def fetch_recent_predictions(
     window: int, max_age_hours: int | None = None
 ) -> list[dict]:
+    from app.config import get_config
+
     with get_conn() as conn:
         if conn is None:
             return []
         with conn.cursor() as cur:
-            query = "SELECT features, prediction FROM predictions"
-            params = (window,)
+            config = get_config()
+            query = """SELECT features, prediction FROM predictions
+                       WHERE prediction >= 0
+                         AND prediction_label = (%s::jsonb ->> prediction)
+                         AND features ?& %s
+                         AND CASE WHEN jsonb_typeof(features) = 'object'
+                                  THEN features - %s::text[] = '{}'::jsonb END"""
+            params = [
+                Json(config.class_names),
+                config.feature_names,
+                config.feature_names,
+            ]
             if max_age_hours is not None:
-                query += " WHERE ts >= NOW() - (%s * INTERVAL '1 hour')"
-                params = (max_age_hours, window)
-            cur.execute(query + " ORDER BY ts DESC LIMIT %s", params)
+                query += " AND ts >= NOW() - (%s * INTERVAL '1 hour')"
+                params.append(max_age_hours)
+            cur.execute(query + " ORDER BY ts DESC LIMIT %s", [*params, window])
             rows = []
             for features, prediction in cur.fetchall():
                 row = dict(features)
@@ -110,13 +122,13 @@ def prune_predictions(retention_hours: int):
         logger.exception("Failed to prune simulation_phases")
 
 
-def fetch_reference_samples() -> list[dict]:
+def fetch_reference_samples() -> list[tuple[dict, int]]:
     with get_conn() as conn:
         if conn is None:
             return []
         with conn.cursor() as cur:
-            cur.execute("SELECT features FROM reference_samples")
-            return [dict(features) for (features,) in cur.fetchall()]
+            cur.execute("SELECT features, label FROM reference_samples")
+            return cur.fetchall()
 
 
 def insert_alert(
