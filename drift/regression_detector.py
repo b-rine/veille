@@ -46,9 +46,23 @@ def _fire_alert(
 
 
 def check_drift():
+    _score_drift()
+    prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
+
+
+def _score_drift():
     recent = fetch_recent_regression_predictions(DRIFT_WINDOW)
     if not recent:
         print(json.dumps({"event": "skip", "reason": "no predictions yet"}), flush=True)
+        return
+
+    if len(recent) < DRIFT_WINDOW:
+        print(
+            json.dumps(
+                {"event": "skip", "reason": "window not full", "window": len(recent)}
+            ),
+            flush=True,
+        )
         return
 
     reference = fetch_regression_reference_samples()
@@ -78,7 +92,6 @@ def check_drift():
             alerts_fired.append(f"feature_drift:{feat}")
 
     insert_drift_scores(scores)
-    prune_drift_scores(DRIFT_SCORES_RETENTION_DAYS)
 
     print(
         json.dumps(

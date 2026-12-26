@@ -91,6 +91,19 @@ def test_skip_on_empty_predictions():
         mock_alert.assert_not_called()
 
 
+def test_skip_until_window_is_full():
+    recent = _make_recent([900.0] * (regression_detector.DRIFT_WINDOW - 1))
+    with (
+        _patched(recent) as (alerts, _),
+        patch("drift.regression_detector.insert_drift_scores") as scores,
+        patch("drift.regression_detector.prune_drift_scores") as prune,
+    ):
+        check_drift()
+    prune.assert_called_once_with(regression_detector.DRIFT_SCORES_RETENTION_DAYS)
+    alerts.assert_not_called()
+    scores.assert_not_called()
+
+
 def test_no_prediction_drift_when_predictions_match_reference_distribution():
     recent = _make_recent(_REFERENCE_TARGETS[:100])
     with _patched(recent) as (mock_alert, _mock_touch):

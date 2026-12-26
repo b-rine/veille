@@ -47,9 +47,12 @@ def load_config() -> ModelConfig:
             f"Unsupported task_type {task_type!r} for model {ACTIVE_MODEL!r}; "
             f"supported: {sorted(SUPPORTED_TASK_TYPES)}"
         )
+    feature_names = raw.get("feature_names")
+    if task_type == "tabular_classification" and "prediction" in (feature_names or []):
+        raise ValueError("'prediction' is reserved and cannot be a classifier feature")
     return ModelConfig(
         task_type=task_type,
-        feature_names=raw.get("feature_names"),
+        feature_names=feature_names,
         class_names=raw.get("class_names"),
         model_file=raw.get("model_file"),
     )

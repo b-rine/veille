@@ -12,7 +12,10 @@ from drift.detector import check_drift
 FEATURES = get_config().feature_names
 
 _iris = load_iris()
-_REFERENCE = [dict(zip(FEATURES, map(float, row), strict=False)) for row in _iris.data]
+_REFERENCE = [
+    (dict(zip(FEATURES, map(float, row), strict=False)), int(label))
+    for row, label in zip(_iris.data, _iris.target, strict=True)
+]
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +66,62 @@ def test_skip_until_window_is_full():
             check_drift()
     mock_alert.assert_not_called()
     mock_scores.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "reference_counts, recent_counts, stat, p_value",
+    [
+        ([80, 15, 5], [80, 15, 5], 0, 1),
+        ([63, 37, 0], [50, 50, 0], 3.438104, 0.087),
+        ([10, 0, 0], [100, 0, 0], 0, 1),
+        ([9985, 15, 0], [99, 1, 0], 4.522790, 0.147),
+        ([50, 0, 0], [90, 0, 10], 5.357143, 0.032),
+    ],
+)
+def test_prediction_drift_two_samples(reference_counts, recent_counts, stat, p_value):
+    features, _ = _REFERENCE[0]
+    reference = [(features, label) for label in np.repeat([0, 1, 2], reference_counts)]
+    recent = _make_recent(np.repeat([0, 1, 2], recent_counts))
+    with (
+        _patched(recent, reference) as (alerts, _),
+        patch("drift.detector.insert_drift_scores") as scores,
+    ):
+        check_drift()
+    metrics = scores.call_args.args[0]
+    assert metrics["prediction_chi_stat"] == pytest.approx(stat, abs=1e-6)
+    p = metrics["prediction_chi_pvalue"]
+    assert p == pytest.approx(p_value, abs=0.01 if stat else 0)
+    if p_value < detector.DRIFT_CHI_PVALUE:
+        alerts.assert_any_call("prediction_drift", None, p, detector.DRIFT_CHI_PVALUE)
+    else:
+        assert all(c.args[0] != "prediction_drift" for c in alerts.call_args_list)
+
+
+@pytest.mark.parametrize("value", [None, True, "1", np.nan, np.inf, -np.inf])
+def test_ignore_invalid_reference_values(value):
+    features, _ = _REFERENCE[0]
+    reference = [(features, 0), ({**features, FEATURES[0]: value}, 1)]
+    with (
+        _patched(_make_recent([0] * 100), reference),
+        patch("drift.detector.insert_drift_scores") as scores,
+    ):
+        check_drift()
+    assert scores.call_args.args[0]["prediction_chi_pvalue"] == 1
+
+
+def test_skip_without_compatible_reference(capsys):
+    features, _ = _REFERENCE[0]
+    reference = [({}, 0), (dict(features, extra=1), 0), (features, -1), (features, 3)]
+    with (
+        _patched(_make_recent([0] * 100), reference) as (alerts, _),
+        patch("drift.detector.insert_drift_scores") as scores,
+        patch("drift.detector.prune_drift_scores") as prune,
+    ):
+        check_drift()
+    prune.assert_called_once_with(detector.DRIFT_SCORES_RETENTION_DAYS)
+    alerts.assert_not_called()
+    scores.assert_not_called()
+    assert "no compatible reference" in capsys.readouterr().out
 
 
 def test_no_prediction_drift_uniform():
@@ -210,3 +269,16 @@ def test_cleanup_has_its_own_scheduled_job(monkeypatch, scoring_error):
         detector.DRIFT_WINDOW, max_age_hours=detector.PREDICTIONS_RETENTION_HOURS
     )
     prune.assert_called_once_with(detector.PREDICTIONS_RETENTION_HOURS)
+
+
+def test_strict_threshold_stays_reachable(monkeypatch):
+    import importlib
+
+    with monkeypatch.context() as env:
+        env.setenv("DRIFT_CHI_PVALUE", "0.0001")
+        importlib.reload(detector)
+        assert 1 / (detector.CHI_RESAMPLES + 1) < detector.DRIFT_CHI_PVALUE
+        env.setenv("DRIFT_CHI_PVALUE", "0")
+        with pytest.raises(ValueError):
+            importlib.reload(detector)
+    importlib.reload(detector)

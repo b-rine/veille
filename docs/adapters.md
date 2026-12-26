@@ -61,14 +61,20 @@ The classification adapter accepts scikit-learn-compatible classifiers that expo
 1. Create `models/<name>/config.yaml`:
    ```yaml
    task_type: tabular_classification
-   feature_names: [feature_a, feature_b, ...] # exact order the model expects
+   feature_names: [feature_a, feature_b, ...] # model order, excluding the reserved name `prediction`
    class_names: [class_a, class_b, ...] # indexed by the model's predicted class integer
    ```
 2. Produce `models/<name>/model.pkl`, a `joblib.dump()`-serialized classifier trained on features in that exact order (see `training/train.py` for a working example).
 3. Set `ACTIVE_MODEL=<name>` in `.env`.
 4. Restart the stack (`docker compose up --build`).
 
-Automatic reference seeding uses the built-in Iris dataset. For a custom classifier, seed `reference_samples` with a matching reference distribution before relying on drift detection.
+When switching classifiers, replace the old `reference_samples` with representative feature objects and the zero-based class index the deployed model predicts for each one in `label`. Don't use the true class: where the model is often wrong, normal traffic would then look like drift. For Iris, leave the table empty before starting the API so it seeds the built-in dataset.
+
+Classification and regression drift checks wait for a full `DRIFT_WINDOW`. The classifier counts only predictions within the retention period whose feature keys match exactly and whose stored label matches `class_names[prediction]`. Reference rows must have the same feature keys, finite numeric values (no booleans), and an in-range label index. The detector logs a skip if none qualify.
+
+Rows have no model identifier. Two classifiers with the same feature keys and class names are indistinguishable, and reference rows store only numeric labels. If old predictions could still match, let them expire before relying on drift scores.
+
+The classifier compares reference and recent class counts using a two-sample chi-squared test without continuity correction. A seeded Monte Carlo simulation estimates the p-value. Classes absent from both samples are ignored. If only one class remains, the statistic is 0 and the p-value is 1. Prediction alerts report the p-value as the score and fire below `DRIFT_CHI_PVALUE`.
 
 ## Repository layout
 

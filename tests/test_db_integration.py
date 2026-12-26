@@ -7,6 +7,7 @@ run these outside CI).
 import os
 
 import pytest
+from psycopg2.extras import Json
 
 import app.db as db
 from app import config
@@ -60,13 +61,27 @@ def test_insert_and_fetch_prediction_roundtrips_features_dict():
     assert row["petal_width"] == 0.2
 
 
+def test_prediction_compatibility_before_limit(iris_sample):
+    db.insert_prediction(iris_sample, 0, "setosa", 1, 1)
+    db.insert_prediction({}, 0, "setosa", 1, 1)
+    db.insert_prediction(dict(iris_sample, extra=1), 0, "setosa", 1, 1)
+    db.insert_prediction(iris_sample, 1, "setosa", 1, 1)
+    db.insert_prediction(iris_sample, -1, "virginica", 1, 1)
+    db.insert_prediction(iris_sample, 3, "other", 1, 1)
+
+    assert db.fetch_recent_predictions(1, max_age_hours=24) == [
+        dict(iris_sample, prediction=0)
+    ]
+
+
 def test_seed_reference_if_empty_writes_flattened_features():
     db.seed_reference_if_empty()
 
     rows = db.fetch_reference_samples()
 
     assert len(rows) == 150  # Iris dataset size
-    assert set(rows[0].keys()) == {
+    assert {label for _, label in rows} == {0, 1, 2}
+    assert set(rows[0][0]) == {
         "sepal_length",
         "sepal_width",
         "petal_length",
@@ -155,13 +170,14 @@ def test_recorder_lock_and_reconciliation(recorder):
 
 
 @pytest.mark.parametrize("stale", [True, False])
-def test_prediction_and_phase_retention(stale):
+def test_prediction_and_phase_retention(stale, iris_sample):
     with db.get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """INSERT INTO predictions (ts, features, prediction, prediction_label,
                                         confidence, latency_ms)
-               VALUES (NOW() - INTERVAL '25 hours', '{}', 0, 'setosa', 1, 1),
-                      (NOW() - INTERVAL '23 hours', '{}', 1, 'versicolor', 1, 1)"""
+               VALUES (NOW() - INTERVAL '25 hours', %s, 0, 'setosa', 1, 1),
+                      (NOW() - INTERVAL '23 hours', %s, 1, 'versicolor', 1, 1)""",
+            (Json(iris_sample), Json(iris_sample)),
         )
         cur.execute(
             """INSERT INTO simulation_phases (phase, started_at, heartbeat_at, ended_at)
@@ -171,10 +187,11 @@ def test_prediction_and_phase_retention(stale):
                        NOW() - (%s * INTERVAL '1 hour'), NULL)""",
             (25 if stale else 1,),
         )
+    retained = [dict(iris_sample, prediction=1)]
     assert len(db.fetch_recent_predictions(10)) == 2
-    assert db.fetch_recent_predictions(10, max_age_hours=24) == [{"prediction": 1}]
+    assert db.fetch_recent_predictions(10, max_age_hours=24) == retained
     db.prune_predictions(24)
-    assert db.fetch_recent_predictions(10) == [{"prediction": 1}]
+    assert db.fetch_recent_predictions(10) == retained
     assert [row[0] for row in _phase_rows()] == ([] if stale else ["shifted"])
 
 
