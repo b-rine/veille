@@ -1,11 +1,11 @@
-fastapi==0.168.2
+fastapi==0.168.4
 anyio==4.16.0
 uvicorn[standard]==0.58.0
 psycopg2-binary==2.9.13
 scipy==1.18.1
-apscheduler==3.11.3
+apscheduler==3.11.4
 prometheus-client==0.27.0
-python-multipart==0.0.36
-ultralytics==8.4.244
+python-multipart==0.0.37
+ultralytics==8.4.255
 PyYAML==6.0.5
 slowapi==0.1.10
