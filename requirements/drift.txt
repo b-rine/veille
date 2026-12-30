@@ -1,4 +1,4 @@
 psycopg2-binary==2.9.13
 scipy==1.18.1
-apscheduler==3.11.3
+apscheduler==3.11.4
 PyYAML==6.0.5
