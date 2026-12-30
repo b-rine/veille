@@ -138,6 +138,8 @@ confirmed the row in `predictions`, confirmed 150 rows auto-seeded into
   - `lint` — `trunk-io/trunk-action@v1` runs the full Trunk toolchain
   - `test` — Postgres service container, schema seeded, model trained, pytest
   - `build` — Docker image built, container started, `/health` smoke-tested
+- **`.github/workflows/dependabot-auto-merge.yml`** — merges Dependabot minor
+  and patch PRs once `Lint`, `Test` and `Build` pass; major updates stay manual
 - **Trunk check** — all issues resolved: auto-formatted 3 files, removed
   unused import, added `permissions: contents: read` (CKV2_GHA_1), added
   checkov skip for DSN line (CKV_SECRET_4), excluded `tests/` from bandit
